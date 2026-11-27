@@ -1,0 +1,515 @@
+--- .upstream/src/core/nginx.c	2026-11-12 01:48:23.000000000 +0800
++++ src/core/nginx.c	2026-11-23 06:44:06.024794000 +0800
+@@ -32,13 +32,6 @@
+ #endif
+ 
+ 
+-static ngx_conf_enum_t  ngx_debug_points[] = {
+-    { ngx_string("stop"), NGX_DEBUG_POINTS_STOP },
+-    { ngx_string("abort"), NGX_DEBUG_POINTS_ABORT },
+-    { ngx_null_string, 0 }
+-};
+-
+-
+ static ngx_command_t  ngx_core_commands[] = {
+ 
+     { ngx_string("daemon"),
+@@ -83,13 +76,6 @@
+       0,
+       NULL },
+ 
+-    { ngx_string("debug_points"),
+-      NGX_MAIN_CONF|NGX_DIRECT_CONF|NGX_CONF_TAKE1,
+-      ngx_conf_set_enum_slot,
+-      0,
+-      offsetof(ngx_core_conf_t, debug_points),
+-      &ngx_debug_points },
+-
+     { ngx_string("user"),
+       NGX_MAIN_CONF|NGX_DIRECT_CONF|NGX_CONF_TAKE12,
+       ngx_set_user,
+@@ -157,6 +143,9 @@
+ };
+ 
+ 
++ngx_log_t *ngx_log_init(u_char *prefix, u_char *error_log);
++
++
+ static ngx_core_module_t  ngx_core_module_ctx = {
+     ngx_string("core"),
+     ngx_core_module_create_conf,
+@@ -184,7 +173,6 @@
+ static ngx_uint_t   ngx_show_version;
+ static ngx_uint_t   ngx_show_configure;
+ static u_char      *ngx_prefix;
+-static u_char      *ngx_error_log;
+ static u_char      *ngx_conf_file;
+ static u_char      *ngx_conf_params;
+ #if (NGX_CONTROL_API)
+@@ -206,7 +194,6 @@
+     ngx_conf_dump_t  *cd;
+     ngx_core_conf_t  *ccf;
+ 
+-    ngx_debug_init();
+ 
+     if (ngx_strerror_init() != NGX_OK) {
+         return 1;
+@@ -235,7 +222,7 @@
+     ngx_pid = ngx_getpid();
+     ngx_parent = ngx_getppid();
+ 
+-    log = ngx_log_init(ngx_prefix, ngx_error_log);
++    log = ngx_log_init(ngx_prefix, NULL);
+     if (log == NULL) {
+         return 1;
+     }
+@@ -300,8 +287,6 @@
+     cycle = ngx_init_cycle(&init_cycle);
+     if (cycle == NULL) {
+         if (ngx_test_config) {
+-            ngx_log_stderr(0, "configuration file %s test failed",
+-                           init_cycle.conf_file.data);
+         }
+ 
+         return 1;
+@@ -309,8 +294,6 @@
+ 
+     if (ngx_test_config) {
+         if (!ngx_quiet_mode) {
+-            ngx_log_stderr(0, "configuration file %s test is successful",
+-                           cycle->conf_file.data);
+         }
+ 
+         if (ngx_dump_config) {
+@@ -369,8 +352,6 @@
+ 
+ #if (NGX_CONTROL_API)
+     if (ngx_control_api_enabled && ngx_process == NGX_PROCESS_SINGLE) {
+-        ngx_log_error(NGX_LOG_WARN, cycle->log, 0,
+-                      "control API unavailable in single process mode");
+ 
+     } else {
+         if (ngx_control_init(ngx_control_addr) != NGX_OK) {
+@@ -383,18 +364,11 @@
+         return 1;
+     }
+ 
+-    if (ngx_log_redirect_stderr(cycle) != NGX_OK) {
+-        return 1;
+-    }
+-
+     if (log->file->fd != ngx_stderr) {
+         if (ngx_close_file(log->file->fd) == NGX_FILE_ERROR) {
+-            ngx_log_error(NGX_LOG_ALERT, cycle->log, ngx_errno,
+-                          ngx_close_file_n " built-in log failed");
+         }
+     }
+ 
+-    ngx_use_stderr = 0;
+ 
+     if (ngx_process == NGX_PROCESS_SINGLE) {
+         ngx_single_process_cycle(cycle);
+@@ -415,7 +389,7 @@
+     if (ngx_show_help) {
+         ngx_write_stderr(
+             "Usage: nginx [-?hvVtTq] [-s signal] [-p prefix]" NGX_LINEFEED
+-            "             [-e filename] [-c filename] [-g directives]"
++            "             [-c filename] [-g directives]"
+                           NGX_LINEFEED NGX_LINEFEED
+             "Options:" NGX_LINEFEED
+             "  -?,-h         : this help" NGX_LINEFEED
+@@ -438,12 +412,6 @@
+ #else
+             "  -p prefix     : set prefix path (default: NONE)" NGX_LINEFEED
+ #endif
+-            "  -e filename   : set error log file (default: "
+-#ifdef NGX_ERROR_LOG_STDERR
+-                               "stderr)" NGX_LINEFEED
+-#else
+-                               NGX_ERROR_LOG_PATH ")" NGX_LINEFEED
+-#endif
+             "  -c filename   : set configuration file (default: " NGX_CONF_PATH
+                                ")" NGX_LINEFEED
+             "  -g directives : set global directives out of configuration "
+@@ -491,8 +459,6 @@
+         return NGX_OK;
+     }
+ 
+-    ngx_log_error(NGX_LOG_NOTICE, cycle->log, 0,
+-                  "using inherited sockets from \"%s\"", inherited);
+ 
+     if (ngx_array_init(&cycle->listening, cycle->pool, 10,
+                        sizeof(ngx_listening_t))
+@@ -505,10 +471,6 @@
+         if (*p == ':' || *p == ';') {
+             s = ngx_atoi(v, p - v);
+             if (s == NGX_ERROR) {
+-                ngx_log_error(NGX_LOG_EMERG, cycle->log, 0,
+-                              "invalid socket number \"%s\" in " NGINX_VAR
+-                              " environment variable, ignoring the rest"
+-                              " of the variable", v);
+                 break;
+             }
+ 
+@@ -527,9 +489,6 @@
+     }
+ 
+     if (v != p) {
+-        ngx_log_error(NGX_LOG_EMERG, cycle->log, 0,
+-                      "invalid socket number \"%s\" in " NGINX_VAR
+-                      " environment variable, ignoring", v);
+     }
+ 
+     ngx_inherited = 1;
+@@ -783,24 +742,12 @@
+ 
+     env[n] = NULL;
+ 
+-#if (NGX_DEBUG)
+-    {
+-    char  **e;
+-    for (e = env; *e; e++) {
+-        ngx_log_debug1(NGX_LOG_DEBUG_CORE, cycle->log, 0, "env: %s", *e);
+-    }
+-    }
+-#endif
+ 
+     ctx.envp = (char *const *) env;
+ 
+     ccf = (ngx_core_conf_t *) ngx_get_conf(cycle->conf_ctx, ngx_core_module);
+ 
+     if (ngx_rename_file(ccf->pid.data, ccf->oldpid.data) == NGX_FILE_ERROR) {
+-        ngx_log_error(NGX_LOG_ALERT, cycle->log, ngx_errno,
+-                      ngx_rename_file_n " %s to %s failed "
+-                      "before executing new binary process \"%s\"",
+-                      ccf->pid.data, ccf->oldpid.data, argv[0]);
+ 
+         ngx_free(env);
+         ngx_free(var);
+@@ -814,10 +761,6 @@
+         if (ngx_rename_file(ccf->oldpid.data, ccf->pid.data)
+             == NGX_FILE_ERROR)
+         {
+-            ngx_log_error(NGX_LOG_ALERT, cycle->log, ngx_errno,
+-                          ngx_rename_file_n " %s back to %s failed after "
+-                          "an attempt to execute new binary process \"%s\"",
+-                          ccf->oldpid.data, ccf->pid.data, argv[0]);
+         }
+     }
+ 
+@@ -839,7 +782,6 @@
+         p = (u_char *) argv[i];
+ 
+         if (*p++ != '-') {
+-            ngx_log_stderr(0, "invalid option: \"%s\"", argv[i]);
+             return NGX_ERROR;
+         }
+ 
+@@ -886,25 +828,14 @@
+                     goto next;
+                 }
+ 
+-                ngx_log_stderr(0, "option \"-p\" requires directory name");
+                 return NGX_ERROR;
+ 
+             case 'e':
+-                if (*p) {
+-                    ngx_error_log = p;
+-
+-                } else if (argv[++i]) {
+-                    ngx_error_log = (u_char *) argv[i];
+-
+-                } else {
+-                    ngx_log_stderr(0, "option \"-e\" requires file name");
++                /* accepted for compatibility; logging is unavailable */
++                if (!*p && argv[++i] == NULL) {
+                     return NGX_ERROR;
+                 }
+ 
+-                if (ngx_strcmp(ngx_error_log, "stderr") == 0) {
+-                    ngx_error_log = (u_char *) "";
+-                }
+-
+                 goto next;
+ 
+             case 'c':
+@@ -918,7 +849,6 @@
+                     goto next;
+                 }
+ 
+-                ngx_log_stderr(0, "option \"-c\" requires file name");
+                 return NGX_ERROR;
+ 
+             case 'g':
+@@ -932,7 +862,6 @@
+                     goto next;
+                 }
+ 
+-                ngx_log_stderr(0, "option \"-g\" requires parameter");
+                 return NGX_ERROR;
+ 
+             case 's':
+@@ -943,7 +872,6 @@
+                     ngx_signal = argv[i];
+ 
+                 } else {
+-                    ngx_log_stderr(0, "option \"-s\" requires parameter");
+                     return NGX_ERROR;
+                 }
+ 
+@@ -956,7 +884,6 @@
+                     goto next;
+                 }
+ 
+-                ngx_log_stderr(0, "invalid option: \"-s %s\"", ngx_signal);
+                 return NGX_ERROR;
+ 
+ #if (NGX_CONTROL_API)
+@@ -973,12 +900,10 @@
+                     goto next;
+                 }
+ 
+-                ngx_log_stderr(0, "option \"-l\" requires listen address");
+                 return NGX_ERROR;
+ #endif
+ 
+             default:
+-                ngx_log_stderr(0, "invalid option: \"%c\"", *(p - 1));
+                 return NGX_ERROR;
+             }
+         }
+@@ -1069,7 +994,6 @@
+         }
+ 
+         if (ngx_getcwd(p, NGX_MAX_PATH) == 0) {
+-            ngx_log_stderr(ngx_errno, "[emerg]: " ngx_getcwd_n " failed");
+             return NGX_ERROR;
+         }
+ 
+@@ -1117,23 +1041,11 @@
+         }
+     }
+ 
+-    if (ngx_error_log) {
+-        cycle->error_log.len = ngx_strlen(ngx_error_log);
+-        cycle->error_log.data = ngx_error_log;
+-
+-    } else {
+-        ngx_str_set(&cycle->error_log, NGX_ERROR_LOG_PATH);
+-    }
+-
+     if (ngx_conf_params) {
+         cycle->conf_param.len = ngx_strlen(ngx_conf_params);
+         cycle->conf_param.data = ngx_conf_params;
+     }
+ 
+-    if (ngx_test_config) {
+-        cycle->log->log_level = NGX_LOG_INFO;
+-    }
+-
+     return NGX_OK;
+ }
+ 
+@@ -1165,7 +1077,6 @@
+     ccf->shutdown_timeout = NGX_CONF_UNSET_MSEC;
+ 
+     ccf->worker_processes = NGX_CONF_UNSET;
+-    ccf->debug_points = NGX_CONF_UNSET;
+ 
+     ccf->rlimit_nofile = NGX_CONF_UNSET;
+     ccf->rlimit_core = NGX_CONF_UNSET;
+@@ -1194,7 +1105,6 @@
+     ngx_conf_init_msec_value(ccf->shutdown_timeout, 0);
+ 
+     ngx_conf_init_value(ccf->worker_processes, 1);
+-    ngx_conf_init_value(ccf->debug_points, 0);
+ 
+ #if (NGX_HAVE_CPU_AFFINITY)
+ 
+@@ -1203,10 +1113,6 @@
+         && ccf->cpu_affinity_n != 1
+         && ccf->cpu_affinity_n != (ngx_uint_t) ccf->worker_processes)
+     {
+-        ngx_log_error(NGX_LOG_WARN, cycle->log, 0,
+-                      "the number of \"worker_processes\" is not equal to "
+-                      "the number of \"worker_cpu_affinity\" masks, "
+-                      "using last mask for remaining worker processes");
+     }
+ 
+ #endif
+@@ -1239,16 +1145,10 @@
+         }
+ 
+         if (ngx_file_info(ccf->working_directory.data, &fi) == NGX_FILE_ERROR) {
+-            ngx_log_error(NGX_LOG_EMERG, cycle->log, ngx_errno,
+-                          ngx_file_info_n " \"%s\" failed",
+-                          ccf->working_directory.data);
+             return NGX_CONF_ERROR;
+         }
+ 
+         if (!ngx_is_dir(&fi)) {
+-            ngx_log_error(NGX_LOG_EMERG, cycle->log, 0,
+-                          "\"%s\" is not a directory",
+-                          ccf->working_directory.data);
+             return NGX_CONF_ERROR;
+         }
+     }
+@@ -1263,8 +1163,6 @@
+         ngx_set_errno(0);
+         pwd = getpwnam(NGX_USER);
+         if (pwd == NULL) {
+-            ngx_log_error(NGX_LOG_EMERG, cycle->log, ngx_errno,
+-                          "getpwnam(\"" NGX_USER "\") failed");
+             return NGX_CONF_ERROR;
+         }
+ 
+@@ -1274,8 +1172,6 @@
+         ngx_set_errno(0);
+         grp = getgrnam(NGX_GROUP);
+         if (grp == NULL) {
+-            ngx_log_error(NGX_LOG_EMERG, cycle->log, ngx_errno,
+-                          "getgrnam(\"" NGX_GROUP "\") failed");
+             return NGX_CONF_ERROR;
+         }
+ 
+@@ -1303,8 +1199,6 @@
+             || ngx_strncmp(ccf->lock_file.data, lock_file.data, lock_file.len)
+                != 0)
+         {
+-            ngx_log_error(NGX_LOG_EMERG, cycle->log, 0,
+-                          "\"lock_file\" could not be changed, ignored");
+         }
+ 
+         cycle->lock_file.len = lock_file.len + 1;
+@@ -1340,8 +1234,6 @@
+ {
+ #if (NGX_WIN32)
+ 
+-    ngx_conf_log_error(NGX_LOG_WARN, cf, 0,
+-                       "\"user\" is not supported, ignored");
+ 
+     return NGX_CONF_OK;
+ 
+@@ -1359,10 +1251,6 @@
+     }
+ 
+     if (geteuid() != 0) {
+-        ngx_conf_log_error(NGX_LOG_WARN, cf, 0,
+-                           "the \"user\" directive makes sense only "
+-                           "if the master process runs "
+-                           "with super-user privileges, ignored");
+         return NGX_CONF_OK;
+     }
+ 
+@@ -1373,8 +1261,6 @@
+     ngx_set_errno(0);
+     pwd = getpwnam((const char *) value[1].data);
+     if (pwd == NULL) {
+-        ngx_conf_log_error(NGX_LOG_EMERG, cf, ngx_errno,
+-                           "getpwnam(\"%s\") failed", value[1].data);
+         return NGX_CONF_ERROR;
+     }
+ 
+@@ -1385,8 +1271,6 @@
+     ngx_set_errno(0);
+     grp = getgrnam(group);
+     if (grp == NULL) {
+-        ngx_conf_log_error(NGX_LOG_EMERG, cf, ngx_errno,
+-                           "getgrnam(\"%s\") failed", group);
+         return NGX_CONF_ERROR;
+     }
+ 
+@@ -1496,9 +1380,6 @@
+     if (ngx_strcmp(value[1].data, "auto") == 0) {
+ 
+         if (cf->args->nelts > 3) {
+-            ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
+-                               "invalid number of arguments in "
+-                               "\"worker_cpu_affinity\" directive");
+             return NGX_CONF_ERROR;
+         }
+ 
+@@ -1518,9 +1399,6 @@
+     for ( /* void */ ; n < cf->args->nelts; n++) {
+ 
+         if (value[n].len > CPU_SETSIZE) {
+-            ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
+-                         "\"worker_cpu_affinity\" supports up to %d CPUs only",
+-                         CPU_SETSIZE);
+             return NGX_CONF_ERROR;
+         }
+ 
+@@ -1548,18 +1426,12 @@
+                 continue;
+             }
+ 
+-            ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
+-                          "invalid character \"%c\" in \"worker_cpu_affinity\"",
+-                          ch);
+             return NGX_CONF_ERROR;
+         }
+     }
+ 
+ #else
+ 
+-    ngx_conf_log_error(NGX_LOG_WARN, cf, 0,
+-                       "\"worker_cpu_affinity\" is not supported "
+-                       "on this platform, ignored");
+ #endif
+ 
+     return NGX_CONF_OK;
+@@ -1679,9 +1551,6 @@
+ 
+     handle = ngx_dlopen(file.data);
+     if (handle == NULL) {
+-        ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
+-                           ngx_dlopen_n " \"%s\" failed (%s)",
+-                           file.data, ngx_dlerror());
+         return NGX_CONF_ERROR;
+     }
+ 
+@@ -1690,17 +1559,11 @@
+ 
+     modules = ngx_dlsym(handle, "ngx_modules");
+     if (modules == NULL) {
+-        ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
+-                           ngx_dlsym_n " \"%V\", \"%s\" failed (%s)",
+-                           &value[1], "ngx_modules", ngx_dlerror());
+         return NGX_CONF_ERROR;
+     }
+ 
+     names = ngx_dlsym(handle, "ngx_module_names");
+     if (names == NULL) {
+-        ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
+-                           ngx_dlsym_n " \"%V\", \"%s\" failed (%s)",
+-                           &value[1], "ngx_module_names", ngx_dlerror());
+         return NGX_CONF_ERROR;
+     }
+ 
+@@ -1714,17 +1577,12 @@
+             return NGX_CONF_ERROR;
+         }
+ 
+-        ngx_log_debug2(NGX_LOG_DEBUG_CORE, cf->log, 0, "module: %s i:%ui",
+-                       module->name, module->index);
+     }
+ 
+     return NGX_CONF_OK;
+ 
+ #else
+ 
+-    ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
+-                       "\"load_module\" is not supported "
+-                       "on this platform");
+     return NGX_CONF_ERROR;
+ 
+ #endif
+@@ -1739,8 +1597,6 @@
+     void  *handle = data;
+ 
+     if (ngx_dlclose(handle) != 0) {
+-        ngx_log_error(NGX_LOG_ALERT, ngx_cycle->log, 0,
+-                      ngx_dlclose_n " failed (%s)", ngx_dlerror());
+     }
+ }
+ 

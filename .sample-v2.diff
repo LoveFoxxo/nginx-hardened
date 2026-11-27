@@ -1,0 +1,284 @@
+--- .upstream/src/http/v2/ngx_http_v2_table.c	2026-11-12 01:48:23.000000000 +0800
++++ src/http/v2/ngx_http_v2_table.c	2026-11-27 15:39:40.344139600 +0800
+@@ -105,18 +105,13 @@
+     ngx_uint_t name_only)
+ {
+     u_char                *p;
+-    size_t                 rest;
++    size_t                 rest, size;
+     ngx_http_v2_header_t  *entry;
+ 
+     if (index == 0) {
+-        ngx_log_error(NGX_LOG_INFO, h2c->connection->log, 0,
+-                      "client sent invalid hpack table index 0");
+         return NGX_ERROR;
+     }
+ 
+-    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, h2c->connection->log, 0,
+-                   "http2 get indexed %s: %ui",
+-                   name_only ? "name" : "header", index);
+ 
+     index--;
+ 
+@@ -131,7 +126,11 @@
+         index = (h2c->hpack.added - index - 1) % h2c->hpack.allocated;
+         entry = h2c->hpack.entries[index];
+ 
+-        p = ngx_pnalloc(h2c->state.pool, entry->name.len + 1);
++        if (ngx_priv_math_add_size(entry->name.len, 1, &size) != NGX_OK) {
++            return NGX_ERROR;
++        }
++
++        p = ngx_pnalloc(h2c->state.pool, size);
+         if (p == NULL) {
+             return NGX_ERROR;
+         }
+@@ -155,7 +154,11 @@
+             return NGX_OK;
+         }
+ 
+-        p = ngx_pnalloc(h2c->state.pool, entry->value.len + 1);
++        if (ngx_priv_math_add_size(entry->value.len, 1, &size) != NGX_OK) {
++            return NGX_ERROR;
++        }
++
++        p = ngx_pnalloc(h2c->state.pool, size);
+         if (p == NULL) {
+             return NGX_ERROR;
+         }
+@@ -178,8 +181,6 @@
+         return NGX_OK;
+     }
+ 
+-    ngx_log_error(NGX_LOG_INFO, h2c->connection->log, 0,
+-                  "client sent out of bound hpack table index: %ui", index);
+ 
+     return NGX_ERROR;
+ }
+@@ -189,13 +190,11 @@
+ ngx_http_v2_add_header(ngx_http_v2_connection_t *h2c,
+     ngx_http_v2_header_t *header)
+ {
+-    size_t                 avail;
+-    ngx_uint_t             index;
++    size_t                 avail, bytes, first, second;
++    ngx_int_t              rc;
++    ngx_uint_t             allocated, index;
+     ngx_http_v2_header_t  *entry, **entries;
+ 
+-    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, h2c->connection->log, 0,
+-                   "http2 table add: \"%V: %V\"",
+-                   &header->name, &header->value);
+ 
+     if (h2c->hpack.entries == NULL) {
+         h2c->hpack.allocated = 64;
+@@ -218,12 +217,22 @@
+         h2c->hpack.pos = h2c->hpack.storage;
+     }
+ 
+-    if (ngx_http_v2_table_account(h2c, header->name.len + header->value.len)
++    if (ngx_priv_math_add_size(header->name.len, header->value.len, &avail)
+         != NGX_OK)
+     {
++        return NGX_ERROR;
++    }
++
++    rc = ngx_http_v2_table_account(h2c, avail);
++
++    if (rc == NGX_DECLINED) {
+         return NGX_OK;
+     }
+ 
++    if (rc != NGX_OK) {
++        return NGX_ERROR;
++    }
++
+     if (h2c->hpack.reused == h2c->hpack.deleted) {
+         entry = ngx_palloc(h2c->connection->pool, sizeof(ngx_http_v2_header_t));
+         if (entry == NULL) {
+@@ -231,7 +240,12 @@
+         }
+ 
+     } else {
+-        entry = h2c->hpack.entries[h2c->hpack.reused++ % h2c->hpack.allocated];
++        if (ngx_priv_math_add_uint(h2c->hpack.reused, 1, &index) != NGX_OK) {
++            return NGX_ERROR;
++        }
++
++        entry = h2c->hpack.entries[h2c->hpack.reused % h2c->hpack.allocated];
++        h2c->hpack.reused = index;
+     }
+ 
+     avail = h2c->hpack.storage + NGX_HTTP_V2_TABLE_SIZE - h2c->hpack.pos;
+@@ -267,21 +281,31 @@
+ 
+     if (h2c->hpack.allocated == h2c->hpack.added - h2c->hpack.deleted) {
+ 
+-        entries = ngx_palloc(h2c->connection->pool,
+-                             sizeof(ngx_http_v2_header_t *)
+-                             * (h2c->hpack.allocated + 64));
+-        if (entries == NULL) {
++        index = h2c->hpack.deleted % h2c->hpack.allocated;
++
++        if (ngx_priv_math_add_uint(h2c->hpack.allocated, 64, &allocated)
++                != NGX_OK
++            || ngx_priv_math_mul_size((size_t) allocated, sizeof(*entries),
++                                      &bytes)
++               != NGX_OK
++            || ngx_priv_math_mul_size((size_t) (h2c->hpack.allocated - index),
++                                      sizeof(*entries), &first)
++               != NGX_OK
++            || ngx_priv_math_mul_size((size_t) index, sizeof(*entries),
++                                      &second)
++               != NGX_OK)
++        {
+             return NGX_ERROR;
+         }
+ 
+-        index = h2c->hpack.deleted % h2c->hpack.allocated;
+-
+-        ngx_memcpy(entries, &h2c->hpack.entries[index],
+-                   (h2c->hpack.allocated - index)
+-                   * sizeof(ngx_http_v2_header_t *));
++        entries = ngx_palloc(h2c->connection->pool, bytes);
++        if (entries == NULL) {
++            return NGX_ERROR;
++        }
+ 
++        ngx_memcpy(entries, &h2c->hpack.entries[index], first);
+         ngx_memcpy(&entries[h2c->hpack.allocated - index], h2c->hpack.entries,
+-                   index * sizeof(ngx_http_v2_header_t *));
++                   second);
+ 
+         (void) ngx_pfree(h2c->connection->pool, h2c->hpack.entries);
+ 
+@@ -290,10 +314,15 @@
+         h2c->hpack.added = h2c->hpack.allocated;
+         h2c->hpack.deleted = 0;
+         h2c->hpack.reused = 0;
+-        h2c->hpack.allocated += 64;
++        h2c->hpack.allocated = allocated;
+     }
+ 
+-    h2c->hpack.entries[h2c->hpack.added++ % h2c->hpack.allocated] = entry;
++    if (ngx_priv_math_add_uint(h2c->hpack.added, 1, &index) != NGX_OK) {
++        return NGX_ERROR;
++    }
++
++    h2c->hpack.entries[h2c->hpack.added % h2c->hpack.allocated] = entry;
++    h2c->hpack.added = index;
+ 
+     return NGX_OK;
+ }
+@@ -302,13 +331,14 @@
+ static ngx_int_t
+ ngx_http_v2_table_account(ngx_http_v2_connection_t *h2c, size_t size)
+ {
++    size_t                 entry_size;
++    ngx_uint_t             deleted;
+     ngx_http_v2_header_t  *entry;
+ 
+-    size += 32;
++    if (ngx_priv_math_add_size(size, 32, &size) != NGX_OK) {
++        return NGX_ERROR;
++    }
+ 
+-    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, h2c->connection->log, 0,
+-                   "http2 table account: %uz free:%uz",
+-                   size, h2c->hpack.free);
+ 
+     if (size <= h2c->hpack.free) {
+         h2c->hpack.free -= size;
+@@ -322,8 +352,27 @@
+     }
+ 
+     do {
+-        entry = h2c->hpack.entries[h2c->hpack.deleted++ % h2c->hpack.allocated];
+-        h2c->hpack.free += 32 + entry->name.len + entry->value.len;
++        if (h2c->hpack.deleted == h2c->hpack.added) {
++            return NGX_ERROR;
++        }
++
++        entry = h2c->hpack.entries[h2c->hpack.deleted
++                                   % h2c->hpack.allocated];
++
++        if (ngx_priv_math_add_uint(h2c->hpack.deleted, 1, &deleted) != NGX_OK
++            || ngx_priv_math_add_size(entry->name.len, entry->value.len,
++                                      &entry_size)
++               != NGX_OK
++            || ngx_priv_math_add_size(entry_size, 32, &entry_size) != NGX_OK
++            || ngx_priv_math_add_size(h2c->hpack.free, entry_size,
++                                      &h2c->hpack.free)
++               != NGX_OK)
++        {
++            return NGX_ERROR;
++        }
++
++        h2c->hpack.deleted = deleted;
++
+     } while (size > h2c->hpack.free);
+ 
+     h2c->hpack.free -= size;
+@@ -335,29 +384,53 @@
+ ngx_int_t
+ ngx_http_v2_table_size(ngx_http_v2_connection_t *h2c, size_t size)
+ {
++    size_t                 entry_size;
+     ssize_t                needed;
++    ngx_uint_t             deleted;
+     ngx_http_v2_header_t  *entry;
+ 
+     if (size > NGX_HTTP_V2_TABLE_SIZE) {
+-        ngx_log_error(NGX_LOG_INFO, h2c->connection->log, 0,
+-                      "client sent invalid table size update: %uz", size);
+ 
+         return NGX_ERROR;
+     }
+ 
+-    ngx_log_debug2(NGX_LOG_DEBUG_HTTP, h2c->connection->log, 0,
+-                   "http2 new hpack table size: %uz was:%uz",
+-                   size, h2c->hpack.size);
+ 
+-    needed = h2c->hpack.size - size;
++    needed = (ssize_t) h2c->hpack.size - (ssize_t) size;
+ 
+     while (needed > (ssize_t) h2c->hpack.free) {
+-        entry = h2c->hpack.entries[h2c->hpack.deleted++ % h2c->hpack.allocated];
+-        h2c->hpack.free += 32 + entry->name.len + entry->value.len;
++        if (h2c->hpack.deleted == h2c->hpack.added) {
++            return NGX_ERROR;
++        }
++
++        entry = h2c->hpack.entries[h2c->hpack.deleted
++                                   % h2c->hpack.allocated];
++
++        if (ngx_priv_math_add_uint(h2c->hpack.deleted, 1, &deleted) != NGX_OK
++            || ngx_priv_math_add_size(entry->name.len, entry->value.len,
++                                      &entry_size)
++               != NGX_OK
++            || ngx_priv_math_add_size(entry_size, 32, &entry_size) != NGX_OK
++            || ngx_priv_math_add_size(h2c->hpack.free, entry_size,
++                                      &h2c->hpack.free)
++               != NGX_OK)
++        {
++            return NGX_ERROR;
++        }
++
++        h2c->hpack.deleted = deleted;
+     }
+ 
+     h2c->hpack.size = size;
+-    h2c->hpack.free -= needed;
++
++    if (needed >= 0) {
++        h2c->hpack.free -= (size_t) needed;
++
++    } else if (ngx_priv_math_add_size(h2c->hpack.free, (size_t) -needed,
++                                      &h2c->hpack.free)
++               != NGX_OK)
++    {
++        return NGX_ERROR;
++    }
+ 
+     return NGX_OK;
+ }

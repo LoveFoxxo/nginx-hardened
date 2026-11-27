@@ -1,0 +1,33 @@
+# ---- 第三方 vendor 克隆树（外部依赖，不打包进仓库）----
+security/
+math/
+
+# ---- 构建/临时/校验产物 ----
+build/
+objs/
+.runtime-test/
+.verify/
+.tools/
+.pre-restore-src/
+.upstream/
+
+# ---- 嵌套 git ----
+**/.git/
+
+# ---- 归档与二进制产物 ----
+*.tar.gz
+*.tgz
+*.zip
+*.7z
+*.gz
+*.lib
+*.a
+*.o
+*.obj
+*.exe
+*.dll
+*.pdb
+*.exp
+*.ilk
+*.so
+*.dylib

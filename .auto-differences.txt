@@ -1,0 +1,14 @@
+Files .upstream/auto/cc/clang and auto/cc/clang differ
+Files .upstream/auto/cc/gcc and auto/cc/gcc differ
+Files .upstream/auto/cc/icc and auto/cc/icc differ
+Files .upstream/auto/cc/msvc and auto/cc/msvc differ
+Files .upstream/auto/cc/owc and auto/cc/owc differ
+Files .upstream/auto/cc/sunc and auto/cc/sunc differ
+Only in .upstream/auto: configure
+Files .upstream/auto/install and auto/install differ
+Files .upstream/auto/lib/perl/make and auto/lib/perl/make differ
+Files .upstream/auto/make and auto/make differ
+Files .upstream/auto/modules and auto/modules differ
+Files .upstream/auto/options and auto/options differ
+Files .upstream/auto/sources and auto/sources differ
+Files .upstream/auto/summary and auto/summary differ
