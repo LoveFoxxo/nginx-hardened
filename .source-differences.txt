@@ -81,7 +81,6 @@ Files .upstream/src/http/modules/ngx_http_access_module.c and src/http/modules/n
 Files .upstream/src/http/modules/ngx_http_auth_basic_module.c and src/http/modules/ngx_http_auth_basic_module.c differ
 Files .upstream/src/http/modules/ngx_http_auth_request_module.c and src/http/modules/ngx_http_auth_request_module.c differ
 Files .upstream/src/http/modules/ngx_http_autoindex_module.c and src/http/modules/ngx_http_autoindex_module.c differ
-Files .upstream/src/http/modules/ngx_http_browser_module.c and src/http/modules/ngx_http_browser_module.c differ
 Files .upstream/src/http/modules/ngx_http_charset_filter_module.c and src/http/modules/ngx_http_charset_filter_module.c differ
 Files .upstream/src/http/modules/ngx_http_chunked_filter_module.c and src/http/modules/ngx_http_chunked_filter_module.c differ
 Files .upstream/src/http/modules/ngx_http_dav_module.c and src/http/modules/ngx_http_dav_module.c differ

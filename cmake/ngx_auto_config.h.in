@@ -1,4 +1,4 @@
-#define NGX_CONFIGURE "CMake @CMAKE_VERSION@; native MSVC; HTTP/1.1 and HTTP/2"
+#define NGX_CONFIGURE "CMake @CMAKE_VERSION@; native MSVC; static modules and CRT; HTTP/1.1 and HTTP/2"
 
 #ifndef NGX_COMPILER
 #define NGX_COMPILER  "@CMAKE_C_COMPILER_ID@ @CMAKE_C_COMPILER_VERSION@"
