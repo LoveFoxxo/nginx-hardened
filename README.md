@@ -23,14 +23,41 @@ sudo apt install libpcre3-dev zlib1g-dev
 sudo apt install libssl-dev   # if TLS is required
 
 ## Cloning
-git clone https://github.com/nginx/nginx.git
+```bash
+git clone https://github.com/LoveFoxxo/nginx-hardened.git
+cd nginx-hardened
+git submodule update --init --recursive
+```
 
-## Configuring the build
-auto/configure
-
-## Compiling
+## Traditional auto build
+```bash
+sh configure
 make
 # binary at objs/nginx; install: sudo make install
+```
+
+## Native CMake build (Windows x64, MSVC)
+```powershell
+cmake -S . -B build/msvc -A x64
+cmake --build build/msvc --config Release --parallel
+ctest --test-dir build/msvc -C Release --output-on-failure
+```
+
+The CMake target links every enabled module and the MSVC runtime directly into
+`nginx.exe`. PCH and release IPO/LTO are enabled by default; use
+`-DNGX_ENABLE_PCH=OFF` or `-DNGX_ENABLE_IPO=OFF` when a toolchain needs the
+portable fallback.
+
+## 本次改动原因与新分支优先策略
+
+请优先审查、构建和测试 `hardened-1.31.9-r2`。`main` 和已有分支继续作为可回退基线，不删除、不强推、不改写历史。构建体系与模块集合同时变化，先在新分支进行 A/B 验证，可以避免未经目标环境确认的性能优化或配置指令缺失直接影响稳定版本；验证通过后再决定是否合并，合并也不以删除旧分支为前提。
+
+- **修复构建入口**：截图中的失败源于 `cd nginx-happened` 拼写错误；同时补齐 `configure` 遗漏的 `NGX_ERROR_LOG_PATH`、`NGX_HTTP_LOG_PATH` 和 `NGX_DEBUG` 生成逻辑，避免标准入口编译失败。
+- **提速且守住质量**：PCH 与 `/MP` 降低重复编译成本，幂等生成避免无意义重编；Release IPO/LTO、`/OPT:REF`、`/OPT:ICF` 优化最终产物，CTest 防止构建成功后基础配置已经损坏。
+- **精简攻击面**：`empty_gif` 和 `browser` 引用少且无其他模块依赖，本次直接删除源码和构建入口，而不是仅用条件编译掩盖。
+- **保持静态合体**：所选模块和 MSVC CRT 直接链接进 `nginx.exe`，IPO/LTO 提供跨模块内联机会。当前 CMake 没有独立 `.so` 目标，因此未增加无实际作用的共享库开关。
+
+验证边界：GCC 完整构建、配置测试和真实 HTTP 请求已通过，CMake 生成与测试注册已检查；合并前仍须在目标 Windows/MSVC 环境复验。
 
 # Getting started
 - SSL certificates / HTTPS: see nginx.org HTTP/2 docs

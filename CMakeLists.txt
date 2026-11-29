@@ -15,10 +15,13 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+option(NGX_ENABLE_IPO "Enable whole-program optimization for release builds" ON)
+option(NGX_ENABLE_PCH "Reuse the ngx_config.h precompiled header" ON)
+
 set(NGX_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${NGX_GENERATED_DIR}")
-file(WRITE "${NGX_GENERATED_DIR}/ngx_auto_headers.h"
-"#ifndef NGX_WIN32\n#define NGX_WIN32  1\n#endif\n")
+file(CONFIGURE OUTPUT "${NGX_GENERATED_DIR}/ngx_auto_headers.h"
+    CONTENT "#ifndef NGX_WIN32\n#define NGX_WIN32  1\n#endif\n")
 configure_file(cmake/ngx_auto_config.h.in
     "${NGX_GENERATED_DIR}/ngx_auto_config.h" @ONLY)
 
@@ -56,8 +59,6 @@ set(NGX_MODULES
     ngx_http_proxy_v2_module
     ngx_http_tunnel_module
     ngx_http_memcached_module
-    ngx_http_empty_gif_module
-    ngx_http_browser_module
     ngx_http_upstream_hash_module
     ngx_http_upstream_ip_hash_module
     ngx_http_upstream_least_conn_module
@@ -94,7 +95,8 @@ foreach(module IN LISTS NGX_MODULES)
     string(APPEND NGX_MODULES_SOURCE "    \"${module}\",\n")
 endforeach()
 string(APPEND NGX_MODULES_SOURCE "    NULL\n};\n")
-file(WRITE "${NGX_GENERATED_DIR}/ngx_modules.c" "${NGX_MODULES_SOURCE}")
+file(CONFIGURE OUTPUT "${NGX_GENERATED_DIR}/ngx_modules.c"
+    CONTENT "${NGX_MODULES_SOURCE}" @ONLY)
 
 set(NGX_CORE_SOURCES
     src/core/nginx.c
@@ -219,8 +221,6 @@ set(NGX_HTTP_SOURCES
     src/http/modules/ngx_http_proxy_v2_module.c
     src/http/modules/ngx_http_tunnel_module.c
     src/http/modules/ngx_http_memcached_module.c
-    src/http/modules/ngx_http_empty_gif_module.c
-    src/http/modules/ngx_http_browser_module.c
     src/http/modules/ngx_http_upstream_hash_module.c
     src/http/modules/ngx_http_upstream_ip_hash_module.c
     src/http/modules/ngx_http_upstream_least_conn_module.c
@@ -248,12 +248,53 @@ target_include_directories(nginx PRIVATE
     "${NGX_GENERATED_DIR}"
 )
 target_compile_definitions(nginx PRIVATE NO_SYS_TYPES_H=1)
+if(NGX_ENABLE_PCH)
+    target_precompile_headers(nginx PRIVATE <ngx_config.h>)
+endif()
 target_compile_options(nginx PRIVATE
-    /nologo /W4 /WX /GS /sdl /guard:cf
+    /nologo /MP /W4 /WX /GS /sdl /guard:cf
     "$<$<CONFIG:Release>:/O2>"
 )
-target_link_options(nginx PRIVATE /guard:cf /DYNAMICBASE /NXCOMPAT)
+target_link_options(nginx PRIVATE
+    /guard:cf /DYNAMICBASE /NXCOMPAT
+    "$<$<CONFIG:Release>:/OPT:REF>"
+    "$<$<CONFIG:Release>:/OPT:ICF>"
+)
 target_link_libraries(nginx PRIVATE kernel32 user32 advapi32 ws2_32)
+
+if(NGX_ENABLE_IPO)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT NGX_IPO_SUPPORTED OUTPUT NGX_IPO_ERROR LANGUAGES C)
+    if(NGX_IPO_SUPPORTED)
+        set_property(TARGET nginx PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+        set_property(TARGET nginx PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO ON)
+    else()
+        message(WARNING "IPO/LTO is unavailable; using the regular optimizer: ${NGX_IPO_ERROR}")
+    endif()
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+    set(NGX_SMOKE_DIR "${CMAKE_CURRENT_BINARY_DIR}/smoke")
+    file(MAKE_DIRECTORY "${NGX_SMOKE_DIR}/conf" "${NGX_SMOKE_DIR}/logs")
+    configure_file(conf/mime.types "${NGX_SMOKE_DIR}/conf/mime.types" COPYONLY)
+    file(CONFIGURE OUTPUT "${NGX_SMOKE_DIR}/conf/nginx.conf" CONTENT [=[
+worker_processes 1;
+error_log stderr;
+pid logs/nginx-smoke.pid;
+events { worker_connections 16; }
+http {
+    include mime.types;
+    default_type application/octet-stream;
+    access_log off;
+    upstream smoke_backend { server 127.0.0.1:8080; }
+}
+]=] @ONLY)
+    add_test(NAME nginx.version COMMAND nginx -V)
+    add_test(NAME nginx.config
+        COMMAND nginx -t -q -p "${NGX_SMOKE_DIR}/" -c conf/nginx.conf)
+    set_tests_properties(nginx.version nginx.config PROPERTIES TIMEOUT 15)
+endif()
 
 install(TARGETS nginx RUNTIME DESTINATION sbin)
 install(DIRECTORY html/ DESTINATION html)
