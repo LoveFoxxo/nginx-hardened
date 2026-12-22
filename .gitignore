@@ -4,7 +4,15 @@ math/
 
 # ---- 构建/临时/校验产物 ----
 build/
+build-nginx/
+tests/noz/build/
 objs/
+logs/
+client_body_temp/
+proxy_temp/
+fastcgi_temp/
+uwsgi_temp/
+scgi_temp/
 .runtime-test/
 .verify/
 .tools/
