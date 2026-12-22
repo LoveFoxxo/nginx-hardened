@@ -1,7 +1,18 @@
 # 第三方依赖清单（Vendors）
 
-本仓库主仓**不打包** `math/`、`security/` 下的第三方源码树；它们以 git submodule 形式锁定到下列提交。
-主仓只保存 submodule 指针（commit sha），需要源码时按任一方式找回。
+本仓库主仓**不打包** `math/`、`security/` 下的第三方源码树；它们以 git submodule
+形式锁定到下列提交。主仓只保存 submodule 指针（commit sha），需要源码时按任一方式找回。
+
+## 展示主干（Lifox 聚合仓）
+
+| 本地目录 | 聚合仓远端 | 说明 |
+| --- | --- | --- |
+| `security/` | https://github.com/LoveFoxxo/lifox-lib-security.git | 密码学 / 后量子 / TLS 参考源码扁平快照 |
+| `math/` | https://github.com/LoveFoxxo/lifox-lib-math.git | 线性代数 / 优化 / 机器学习参考源码扁平快照 |
+
+- 自研加固子集 `security/GM7`（GmSSL 兼容国密子集）对应聚合仓内的 `GmSSL/` 目录；
+  其老接口冻结、继任到 `harden/` 加固层，详见 `security/GM7/README.md`。
+- 聚合仓内上游子目录已展开为普通源码，无需再次递归初始化。
 
 ## 找回方式
 
@@ -12,8 +23,6 @@ git clone https://github.com/LoveFoxxo/nginx-hardened.git
 cd nginx-hardened
 git submodule update --init --recursive
 ```
-
-该命令会按 `.gitmodules` 中的 URL 和本仓库锁定的提交（下表 sha）检出对应版本。
 
 ### 方式二：兜底脚本（submodule 不可用或指针异常时）
 
@@ -29,8 +38,6 @@ Linux / macOS：
 bash scripts/fetch-vendors.sh
 ```
 
-脚本内置与下表一致的 URL、锁定提交和分支，逐个 clone 并 `git checkout <sha>`；已存在的目录会校验并切到锁定提交，可重复执行。
-
 ## 锁定清单
 
 | 路径 | 来源 URL | 锁定提交 | 分支 | 备注 |
@@ -43,10 +50,11 @@ bash scripts/fetch-vendors.sh
 | `security/liboqs` | https://github.com/open-quantum-safe/liboqs.git | `3ad27a398f00c7066585aca4c5d2f210991f119b` | main | 后量子密码库 |
 | `security/mbedtls` | https://github.com/Mbed-TLS/mbedtls.git | `ae4c2b2532fee699f4b2d24011b87fc275e5f2de` | development | TLS 库 |
 | `security/openssl` | https://github.com/openssl/openssl.git | `2c112b259312115ff6a880cf6a3cf47acc7f8b8d` | master | OpenSSL |
-| `security/wolfssl` | https://gitee.com/wellstudy0806/wolfssl.git | `b6c5c1e084aff5625eee9ae36f66dd88299404be` | master | ⚠️ Gitee 个人 fork，来源稳定性不可控；若该远端失效，需另行归档源码 |
+| `security/wolfssl` | https://gitee.com/wellstudy0806/wolfssl.git | `b6c5c1e084aff5625eee9ae36f66dd88299404be` | master | ⚠️ Gitee 个人 fork，来源稳定性不可控 |
 
 ## 风险说明
 
-- submodule 指针只记录**来源 URL + 锁定提交**。若上游远端被删除、改名或改为私有，`submodule update --init` 与兜底脚本都无法从该 URL 拉取，此时需要从本地备份或镜像重新归档。
+- submodule 指针只记录**来源 URL + 锁定提交**。若上游远端被删除、改名或改为私有，
+  `submodule update --init` 与兜底脚本都无法从该 URL 拉取，此时需要从本地备份或镜像重新归档。
 - 上表 `security/wolfssl` 指向 Gitee 个人 fork，不属于官方仓库，失效风险高于其余官方/组织远端。
 - 编译产物（`build/`、`objs/`、`*.lib/*.a/*.o/*.exe/*.dll` 等）、上游快照归档与上游 git 历史不纳入本仓库，见 `.gitignore`。
