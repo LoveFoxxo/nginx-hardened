@@ -9,6 +9,7 @@
 #include <ngx_core.h>
 #include <ngx_http.h>
 #include <ngx_crypt.h>
+#include <ngx_noz_security.h>
 
 
 #define NGX_HTTP_AUTH_BUF_SIZE  2048
@@ -300,7 +301,13 @@ ngx_http_auth_basic_crypt_handler(ngx_http_request_t *r, ngx_str_t *passwd,
         return NGX_HTTP_INTERNAL_SERVER_ERROR;
     }
 
-    if (ngx_strcmp(encrypted, passwd->data) == 0) {
+    /*
+     * Constant-time compare of the crypted hash against the stored entry:
+     * do not leak a password prefix through compare timing.
+     */
+    if (ngx_strlen(encrypted) == passwd->len
+        && ngx_noz_ct_eq(encrypted, passwd->data, passwd->len) == 1)
+    {
         return NGX_OK;
     }
 

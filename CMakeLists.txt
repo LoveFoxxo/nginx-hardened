@@ -166,6 +166,10 @@ set(NGX_CORE_SOURCES
     src/event/modules/ngx_win32_poll_module.c
 )
 
+set(NGX_NOZ_SOURCES
+    src/noz/ngx_noz_security.c
+)
+
 set(NGX_HTTP_SOURCES
     src/http/ngx_http.c
     src/http/ngx_http_core_module.c
@@ -234,6 +238,7 @@ set(NGX_HTTP_SOURCES
 add_executable(nginx
     ${NGX_CORE_SOURCES}
     ${NGX_HTTP_SOURCES}
+    ${NGX_NOZ_SOURCES}
     "${NGX_GENERATED_DIR}/ngx_modules.c"
 )
 target_include_directories(nginx PRIVATE
@@ -245,6 +250,7 @@ target_include_directories(nginx PRIVATE
     src/http
     src/http/modules
     src/http/v2
+    src/noz
     "${NGX_GENERATED_DIR}"
 )
 target_compile_definitions(nginx PRIVATE NO_SYS_TYPES_H=1)
