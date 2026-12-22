@@ -1,0 +1,24 @@
+﻿{
+    "timestamp_utc":  "2026-12-22T20:39:36.5603791Z",
+    "git_commit":  "7f978bc",
+    "nginx_version":  "nginx version: nginx/1.31.9",
+    "payload_bytes":  1024,
+    "worker_processes":  1,
+    "result":  {
+                   "requests":  20000,
+                   "successful":  20000,
+                   "errors":  0,
+                   "concurrency":  16,
+                   "elapsed_sec":  7.9471,
+                   "qps":  2516.6,
+                   "latency_ms":  {
+                                      "min":  0.6945,
+                                      "p50":  5.919,
+                                      "p90":  8.251,
+                                      "p95":  10.9604,
+                                      "p99":  14.6553,
+                                      "max":  50.237,
+                                      "mean":  6.3526
+                                  }
+               }
+}
