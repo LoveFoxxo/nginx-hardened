@@ -91,13 +91,17 @@ A/B on the same binary, 512 KiB POST, c=16, 2000 requests x3, single worker,
 
 | Config | Path | QPS median | p50 ms | p99 ms |
 | --- | --- | ---: | ---: | ---: |
-| admission off (`max 0`) | temp-file spill | 295.4 | 35.93 | 305.58 |
-| admission on (`max 1m`, `budget 16m`) | admitted memory | 2071.0 | 6.56 | 19.64 |
+| admission off (`max 0`) | temp-file spill | 238.3 | 56.85 | 244.67 |
+| admission on (`max 1m`, `budget 16m`) | admitted memory | 1386.0 | 11.00 | 25.89 |
 
+Raw records: `results/body-20261223-052140-248afab.json` (off) and
+`results/body-20261223-052149-248afab.json` (on). Same-box numbers vary between
+runs (an earlier paired run measured 295 -> 2071 QPS); the direction and order
+of magnitude are stable, but compare medians from the same session/commit.
 Correctness checks: a 2 MiB body with `max 1m` is denied and spills (200,
 0 errors); a 1 MiB budget under c=16 denies excess concurrent bodies and
-returns to spill performance without errors. Raw JSON records are saved by
-`run_body_bench.py` under `results/`.
+returns to spill performance without errors. `run_body_bench.py` saves every
+run under `results/`.
 
 Run:
 

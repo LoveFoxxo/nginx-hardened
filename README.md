@@ -235,10 +235,11 @@ noz_client_body_memory_max    1m;   /* 单请求允许免落盘的最大 body */
 noz_client_body_memory_budget 16m;  /* 每 worker 在途准入字节；0 => 16x max */
 ```
 
-真实 POST 负载（drain 上游、512 KiB、c=16、2000×3、单 worker、0 错误）：
-关闭时中位 **295 QPS / p99 305.6ms**（落盘），开启 `max 1m budget 16m` 后
-**2071 QPS / p99 19.6ms**，约 **7.0× QPS、p99 降至 1/16**。超限与预算不足均验证
-正确回退且无错误。方法与原始 JSON 见 `bench/README.md`。
+真实 POST 负载（drain 上游、512 KiB、c=16、2000×3、单 worker、0 错误，提交
+`248afab` 同二进制配置开关对比）：关闭时中位 **238 QPS / p99 244.7ms**（落盘），
+开启 `max 1m budget 16m` 后 **1386 QPS / p99 25.9ms**，约 **5.8× QPS、p99 降至
+约 1/9**（同机多次运行有波动，另一组为 295→2071 QPS）。超限与预算不足均验证正确
+回退且无错误。方法与原始 JSON 见 `bench/README.md`。
 
 ## 四、QQ / Foxmail 邮件适配说明
 

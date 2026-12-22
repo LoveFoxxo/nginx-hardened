@@ -1,0 +1,41 @@
+{
+  "timestamp_utc": "2026-12-22T21:21:41Z",
+  "git_commit": "248afab",
+  "nginx_version": "nginx version: nginx/1.31.9",
+  "workload": "post-buffered-proxy-to-drain",
+  "requests_per_run": 2000,
+  "concurrency": 16,
+  "runs_per_scenario": 3,
+  "client_body_buffer_size": "16k",
+  "noz_body_memory_max": "0",
+  "noz_body_memory_budget": "0",
+  "proxy_request_buffering": "on",
+  "scenarios": {
+    "512KiB": {
+      "median_qps_run": {
+        "method": "POST",
+        "body_bytes": 524288,
+        "requests": 2000,
+        "successful": 2000,
+        "errors": 0,
+        "concurrency": 16,
+        "elapsed_sec": 8.3944,
+        "qps": 238.3,
+        "latency_ms": {
+          "min": 12.8338,
+          "p50": 56.8478,
+          "p90": 118.2563,
+          "p95": 149.3609,
+          "p99": 244.6684,
+          "max": 415.6645,
+          "mean": 66.9639
+        }
+      },
+      "qps_median": 238.3,
+      "p50_median_ms": 56.8478,
+      "p95_median_ms": 149.3609,
+      "p99_median_ms": 244.6684,
+      "errors_total": 0
+    }
+  }
+}
