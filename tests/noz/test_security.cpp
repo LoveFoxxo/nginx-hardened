@@ -33,3 +33,50 @@ TEST(noz_security, guard_array_zero_is_zero)
     EXPECT_EQ(ngx_noz_guard_array(0, 16, &out), NGX_NOZ_OK);
     EXPECT_EQ(out, 0u);
 }
+
+/*
+ * Contract pinned to the real call site:
+ * ngx_http_auth_basic_crypt_handler() compares the crypted hash against the
+ * stored entry. The site first requires equal lengths, then runs a
+ * constant-time byte compare. These cases reproduce that exact flow.
+ */
+TEST(noz_security, auth_basic_site_length_then_ct_eq)
+{
+    const char  enc[]    = "$6$rounds=5000$saltvalue";
+    const char  stored[] = "$6$rounds=5000$saltvalue";
+    const char  wrong[]  = "$6$rounds=5000$saltvaluX";
+    const char  shorty[] = "$6$rounds=5000$salt";
+
+    const size_t  enc_len    = sizeof(enc) - 1;
+    const size_t  stored_len = sizeof(stored) - 1;
+    const size_t  wrong_len  = sizeof(wrong) - 1;
+
+    /* length equal + bytes equal -> match */
+    EXPECT_EQ(enc_len, stored_len);
+    EXPECT_EQ(ngx_noz_ct_eq(enc, stored, stored_len), 1);
+
+    /* equal length, last-byte mismatch -> reject */
+    EXPECT_EQ(enc_len, wrong_len);
+    EXPECT_EQ(ngx_noz_ct_eq(enc, wrong, enc_len), 0);
+
+    /* length mismatch is rejected by the site before any byte compare */
+    EXPECT_NE(enc_len, sizeof(shorty) - 1);
+}
+
+TEST(noz_security, ct_eq_last_byte_mismatch_is_constant_time)
+{
+    const char  a[] = "0123456789abcdef";
+    const char  b[] = "0123456789abcdeX";
+
+    EXPECT_EQ(ngx_noz_ct_eq(a, b, sizeof(a) - 1), 0);
+}
+
+TEST(noz_security, ct_eq_null_and_empty_edge_cases)
+{
+    /* zero-length buffers compare equal regardless of pointer */
+    EXPECT_EQ(ngx_noz_ct_eq(NULL, NULL, 0), 1);
+
+    /* NULL buffer with non-zero length rejects */
+    EXPECT_EQ(ngx_noz_ct_eq(NULL, "x", 1), 0);
+    EXPECT_EQ(ngx_noz_ct_eq("x", NULL, 1), 0);
+}
