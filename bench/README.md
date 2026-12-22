@@ -116,25 +116,29 @@ python bench/run_body_bench.py --requests 2000 --warmup 200 --runs 3 `
 
 Single-arm medians from separate nginx restarts still drift with disk/load.
 `run_body_ab.py` exposes `/off` and `/on` locations in **one worker**, warms
-both, then alternates arm order each round and pairs the QPS ratios:
+both, then alternates arm order each round and pairs the QPS ratios. It
+defaults to 15 paired rounds and reports a deterministic 2000-resample
+bootstrap 95% CI of the median ratio:
 
 ```powershell
-python bench/run_body_ab.py --rounds 5 --requests 2000 --body-kb 512 `
+python bench/run_body_ab.py --rounds 15 --requests 2000 --body-kb 512 `
   --mem-max 1m --mem-budget 16m
 ```
 
-5 paired rounds, 512 KiB, c=16, 2000 requests/run, 0 errors
-(`results/ab-20261223-052927-e3f6513.json`):
+15 paired rounds, 512 KiB, c=16, 2000 requests/run, 0 errors
+(`results/ab-20261223-054622-383cd39.json`):
 
-| Arm | QPS mean ± stdev | median | CV | p99 median |
-| --- | ---: | ---: | ---: | ---: |
-| off (spill) | 255.4 ± 49.9 | 245.6 | 19.5% | ~386 ms |
-| on (admitted) | 1571.7 ± 140.0 | 1602.9 | 8.9% | ~20 ms |
+| Arm | QPS mean ± stdev | median | CV |
+| --- | ---: | ---: | ---: |
+| off (spill) | 256.9 ± 67.8 | 242.2 | 26.4% |
+| on (admitted) | 1853.8 ± 213.0 | 1836.1 | 11.5% |
 
-Paired per-round QPS ratio: **median 6.58x**, mean 6.35 ± 1.40; paired p99
-median reduction **92.4%**. The spill arm's high CV is itself the finding:
-temp-file I/O is noisier than the admitted memory path. Report paired ratios
-from the same session rather than pooling numbers across runs/days.
+Paired per-round QPS ratio: **median 7.57x**, mean 7.59 ± 1.81, median-ratio
+95% bootstrap CI **[6.29, 8.51]**; paired p99 median reduction **93.5%**. The
+spill arm's high CV is itself the finding: temp-file I/O is noisier than the
+admitted memory path. Report paired ratios from the same session/commit rather
+than pooling numbers across runs, restarts or days; increase rounds until the
+bootstrap CI is narrow enough for the claim.
 
 ## Comparison rules
 
@@ -144,3 +148,6 @@ from the same session rather than pooling numbers across runs/days.
   by this harness, not against a synthetic linear-scan baseline.
 - Latency percentiles and error count matter alongside QPS: a QPS increase
   with worse p99 or any error is not an acceptable optimization.
+- Prefer paired interleaved runs in one worker (`run_body_ab.py`, >=15 pairs
+  for a large effect), report mean±SD/CV and a bootstrap CI; do not average
+  medians across separate restarts, commits or days.

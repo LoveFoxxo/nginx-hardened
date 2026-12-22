@@ -12,6 +12,7 @@ QPS ratios. Stdlib only.
 
 import argparse
 import json
+import random
 import statistics
 import subprocess
 import sys
@@ -34,6 +35,30 @@ def stats(values):
     }
 
 
+def bootstrap_median_ci(values, rounds=2000, seed=0x4E4F5A,
+                       lo=2.5, hi=97.5):
+    """Percentile bootstrap CI for the sample median (deterministic)."""
+    n = len(values)
+    if n == 0:
+        return [0.0, 0.0]
+    if n == 1:
+        return [round(values[0], 4), round(values[0], 4)]
+
+    rng = random.Random(seed)
+    medians = []
+    for _ in range(rounds):
+        sample = [values[rng.randrange(n)] for _ in range(n)]
+        medians.append(statistics.median(sample))
+
+    medians.sort()
+
+    def pct(q):
+        idx = int(round((q / 100.0) * (len(medians) - 1)))
+        return round(medians[idx], 4)
+
+    return [pct(lo), pct(hi)]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--exe", default=str(rb.REPO / "build-nginx" / "nginx.exe"))
@@ -42,7 +67,7 @@ def main():
     ap.add_argument("--requests", type=int, default=2000)
     ap.add_argument("--warmup", type=int, default=100)
     ap.add_argument("--concurrency", type=int, default=16)
-    ap.add_argument("--rounds", type=int, default=5)
+    ap.add_argument("--rounds", type=int, default=15)
     ap.add_argument("--body-kb", type=int, default=512)
     ap.add_argument("--body-buffer", default="16k")
     ap.add_argument("--mem-max", default="1m")
@@ -127,6 +152,9 @@ def main():
                 "p99_ms": stats([r["latency_ms"]["p99"] for r in runs]),
             }
 
+        ratio_stats = stats(ratios)
+        ratio_ci = bootstrap_median_ci(ratios)
+
         summary = {
             "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "git_commit": rb.git_commit(),
@@ -141,7 +169,9 @@ def main():
             "noz_body_memory_budget": args.mem_budget,
             "off": arm(off_runs),
             "on": arm(on_runs),
-            "paired_qps_ratio": stats(ratios),
+            "paired_qps_ratio": ratio_stats,
+            "paired_qps_ratio_median_ci95": ratio_ci,
+            "bootstrap_samples": 2000,
             "p99_reduction_median_pct": round(100.0 * (
                 1 - statistics.median(
                     n["latency_ms"]["p99"] / o["latency_ms"]["p99"]
@@ -167,6 +197,8 @@ def main():
               f"CV {summary['on']['qps']['cv_pct']}%)")
         print(f"paired x ratio median {q['median']} "
               f"mean {q['mean']} +/- {q['stdev']}")
+        print(f"median ratio 95% bootstrap CI {ratio_ci} "
+              f"({args.rounds} pairs, 2000 resamples)")
         print(f"p99 median reduction {summary['p99_reduction_median_pct']}%")
         print(f"Saved: {out}")
 
