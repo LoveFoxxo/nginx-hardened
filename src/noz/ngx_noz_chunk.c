@@ -1,5 +1,6 @@
 #include "ngx_noz_chunk.h"
 #include "ngx_noz_math.h"
+#include "ngx_noz_alloc.h"
 
 ngx_noz_int_t
 ngx_noz_chunk_init(ngx_noz_chunk_t *c, size_t min, size_t max,
@@ -21,9 +22,19 @@ ngx_noz_chunk_init(ngx_noz_chunk_t *c, size_t min, size_t max,
 
     c->min = min;
     c->max = max;
+    c->last = seed;
+    c->deadband = 0;
     c->alpha = alpha;
     c->ema = (double) seed;
     return NGX_NOZ_OK;
+}
+
+void
+ngx_noz_chunk_set_deadband(ngx_noz_chunk_t *c, size_t deadband)
+{
+    if (c != NULL) {
+        c->deadband = deadband;
+    }
 }
 
 size_t
@@ -49,5 +60,11 @@ ngx_noz_chunk_next(ngx_noz_chunk_t *c, size_t observed)
     }
 
     c->ema = (double) clamped;
+
+    if (c->deadband > 0) {
+        clamped = ngx_noz_alloc_hysteresis(c->last, clamped, c->deadband);
+    }
+
+    c->last = clamped;
     return clamped;
 }

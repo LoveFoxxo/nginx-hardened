@@ -25,7 +25,7 @@
 | `src/core` | `ngx_noz_math`、`ngx_noz_alloc`、`ngx_noz_security`、`ngx_noz_swap` | 检查型算术、分配/准入策略引擎、常数时间比较、数组尺寸守卫、内存/磁盘交换判定 | 检查型算术已接入 palloc/array/list/buf/request_body；分配引擎已用于 `ngx_noz_pool`；`swap` 待接入 |
 | `src/event` | `ngx_noz_registry` | 事件/处理器动态登记，哈希 O(1) 派发 | 待接入（event 驱动已是槽位索引 O(1)，空闲连接为 LIFO 栈，不做冗余哈希） |
 | `src/http` | `ngx_noz_pool`、`ngx_noz_resume` | 连接池动态伸缩、并发准入、已建立连接崩溃转储重拾 | 待接入真实 request/upstream 生命周期 |
-| `src/stream` / `src/http` | `ngx_noz_chunk` | 流/包/分片大小动态带宽调整（EMA + 上下界钳制） | 待接入真实缓冲/分片路径 |
+| `src/stream` / `src/http` | `ngx_noz_chunk` | 流/包/分片大小动态带宽调整（EMA + 上下界钳制 + 迟滞死区） | 策略与单测就绪，死区已接入控制器；待挂真实缓冲/分片路径 |
 | `src/http` | `ngx_noz_security`、`ngx_math` | 口令/SID 常数时间比较；sticky Cookie 长度逐项检查累加防溢出 | **已接入** `ngx_http_auth_basic_module.c`、`ngx_http_upstream_sticky_module.c` |
 | `src/mail` | `ngx_mail_qq`、`ngx_noz_alert` | QQ/Foxmail 适配、本地一次性服务记录、告警 spool 帧；旁路 `noz-alertd` CLI 已可 record/list | 适配与 spool codec/CLI 就绪；nginx 致命点自动落盘与 SMTP/TLS drain 待接入 |
 | `src/misc` | 复用上述头文件，作为模块级接入点 | 安全守卫与数学工具 | 待接入 |
@@ -101,6 +101,7 @@ ngx_noz_int_t ngx_noz_resume_restore(const unsigned char *buf, size_t len,
 ```c
 ngx_noz_int_t ngx_noz_chunk_init(ngx_noz_chunk_t *c, size_t min, size_t max,
                     size_t initial, double alpha);
+void          ngx_noz_chunk_set_deadband(ngx_noz_chunk_t *c, size_t deadband);
 size_t        ngx_noz_chunk_next(ngx_noz_chunk_t *c, size_t observed);
 ```
 
@@ -188,10 +189,27 @@ size_t        ngx_noz_alloc_hysteresis(size_t prev, size_t candidate,
 ngx_noz_admit_t ngx_noz_alloc_admission(size_t held, size_t request,
                     size_t budget, size_t hard);   /* FULL / HALF / DENY */
 ngx_noz_uint_t  ngx_noz_alloc_reject_threshold32(ngx_noz_uint_t bound);
+ngx_noz_int_t ngx_noz_alloc_order_units(unsigned int order, size_t *out);
+ngx_noz_int_t ngx_noz_alloc_fraction_budget(size_t total, size_t num,
+                    size_t den, size_t floor, size_t *out);
+ngx_noz_int_t ngx_noz_alloc_hard_from_budget(size_t budget, size_t mult,
+                    size_t *out);
+size_t        ngx_noz_alloc_grant_to_headroom(size_t held, size_t request,
+                    size_t hard);
+ngx_noz_int_t ngx_noz_alloc_shard_length(size_t total, size_t unit,
+                    size_t index, size_t *out);
+ngx_noz_int_t ngx_noz_alloc_dynamic_slack(size_t content, size_t num,
+                    size_t den, size_t min_slack, size_t *out);
 ```
 
-> 这些是可复用策略，不直接改变小静态文件 GET 的 QPS；其性能价值需在连接池/
-> 缓冲/多 peer 等会反复扩容或准入的负载上，用 `bench/` 真实负载框架前后对比。
+法则来源：`lifox_memory.c` 的 order 代价（`1<<order`）、ring0/ring3 分数预算与
+保底、`hard = budget * (strict?1:2)`、brk 减半保底；`lifox_math.c` 的无偏拒绝
+采样；以及分片末块边界修正与变长字段比例裕量。GPL 内核代码未拷入，仅取策略。
+
+真实消费方：`ngx_noz_pool_grow()` 用几何增长 + 检查型字节乘法；
+`ngx_noz_chunk` 通过 `ngx_noz_chunk_set_deadband()` 把 EMA 输出接入迟滞死区，
+避免分片尺寸在边界反复重分配（默认死区 0，保持原行为）。其余法则已被表驱动
+单测钉住，等待匹配的真实调用点，不为凑数塞进已是 O(1) 的结构。
 
 ## 四、QQ / Foxmail 邮件适配说明
 
@@ -240,8 +258,9 @@ googletest 1.18.0 预编译库位于 `T:/`（静态 `/MT`，C++17），测试树
 scripts\build-noz-tests.cmd
 ```
 
-- 11 个 gtest 套件、**46 个用例**全部通过（核心检查算术 / 分配策略引擎 / 数学 /
-  登记 / 连接池 / 重拾 / 分片 / 交换 / 安全 / 告警 spool / 邮件；近亲边界用例已合并为表驱动）。
+- 11 个 gtest 套件、**49 个用例**全部通过（核心检查算术 / 分配策略引擎 / 数学 /
+  登记 / 连接池 / 自适应分片 / 重拾 / 交换 / 安全 / 告警 spool / 邮件；
+  近亲边界用例已合并为表驱动）。
 - 基准对照「独立线性扫描基线」与「NOZ 动态结构」，记录见 `tests/noz/bench-result.txt`。
   注意：该基线是 NOZ 层自带的朴素扫描，**尚未替换为 nginx 现有实现**；与真实 nginx
   热路径的 ≥17% 对照在 P5 完成，当前提速数字不脱离该口径解读。

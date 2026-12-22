@@ -19,6 +19,8 @@ extern "C" {
 typedef struct {
     size_t  min;
     size_t  max;
+    size_t  last;
+    size_t  deadband;
     double  ema;
     double  alpha;
 } ngx_noz_chunk_t;
@@ -29,6 +31,12 @@ typedef struct {
  */
 ngx_noz_int_t ngx_noz_chunk_init(ngx_noz_chunk_t *c, size_t min, size_t max,
     size_t initial, double alpha);
+
+/*
+ * Set the output deadband. A newly computed size within `deadband` of the
+ * last emitted size is held to avoid resize flapping; 0 disables holding.
+ */
+void ngx_noz_chunk_set_deadband(ngx_noz_chunk_t *c, size_t deadband);
 
 /* Observe a delivered segment size and return the recommended next chunk. */
 size_t ngx_noz_chunk_next(ngx_noz_chunk_t *c, size_t observed);

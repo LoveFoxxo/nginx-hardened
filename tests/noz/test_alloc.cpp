@@ -109,3 +109,64 @@ TEST(noz_alloc, reject_threshold_is_modulo_safe)
 
     EXPECT_EQ(ngx_noz_alloc_reject_threshold32(0), 0u);
 }
+
+TEST(noz_alloc, order_budget_hard_headroom_table)
+{
+    size_t out = 0;
+
+    /* order cost 1<<order, rejected near pointer width */
+    EXPECT_EQ(ngx_noz_alloc_order_units(0, &out), NGX_NOZ_OK);
+    EXPECT_EQ(out, 1u);
+    EXPECT_EQ(ngx_noz_alloc_order_units(3, &out), NGX_NOZ_OK);
+    EXPECT_EQ(out, 8u);
+    EXPECT_EQ(ngx_noz_alloc_order_units(63, &out), NGX_NOZ_ERROR);
+
+    /* ring-style fractions with floor and bad denominator */
+    EXPECT_EQ(ngx_noz_alloc_fraction_budget(4096, 1, 4, 64, &out), NGX_NOZ_OK);
+    EXPECT_EQ(out, 1024u);
+    EXPECT_EQ(ngx_noz_alloc_fraction_budget(8, 1, 4, 64, &out), NGX_NOZ_OK);
+    EXPECT_EQ(out, 64u);  /* floor wins */
+    EXPECT_EQ(ngx_noz_alloc_fraction_budget(4096, 3, 4, 0, &out), NGX_NOZ_OK);
+    EXPECT_EQ(out, 3072u);
+    EXPECT_EQ(ngx_noz_alloc_fraction_budget(1, 1, 0, 0, &out), NGX_NOZ_ERROR);
+
+    /* hard = budget * multiplier, overflow rejected */
+    EXPECT_EQ(ngx_noz_alloc_hard_from_budget(100, 2, &out), NGX_NOZ_OK);
+    EXPECT_EQ(out, 200u);
+    EXPECT_EQ(ngx_noz_alloc_hard_from_budget(SIZE_MAX, 2, &out),
+              NGX_NOZ_ERROR);
+
+    /* shrink-to-headroom grant */
+    EXPECT_EQ(ngx_noz_alloc_grant_to_headroom(150, 100, 200), 50u);
+    EXPECT_EQ(ngx_noz_alloc_grant_to_headroom(100, 50, 200), 50u);
+    EXPECT_EQ(ngx_noz_alloc_grant_to_headroom(200, 10, 200), 0u);
+    EXPECT_EQ(ngx_noz_alloc_grant_to_headroom(0, 0, 200), 0u);
+}
+
+TEST(noz_alloc, shard_boundary_and_dynamic_slack)
+{
+    struct S { size_t total, unit, index, want; int ok; };
+    const S cases[] = {
+        {1000, 256, 0, 256, 1},
+        {1000, 256, 3, 232, 1},  /* last partial block, no phantom shard */
+        {1024, 256, 3, 256, 1},  /* exact multiple: full final block */
+        {1000, 256, 4, 0,   0},  /* index past end */
+        {1000, 0,   0, 0,   0},  /* zero unit */
+    };
+
+    for (const auto &c : cases) {
+        size_t out = 99;
+        ngx_noz_int_t rc = ngx_noz_alloc_shard_length(c.total, c.unit,
+                                                      c.index, &out);
+        EXPECT_EQ(rc, c.ok ? NGX_NOZ_OK : NGX_NOZ_ERROR);
+        if (c.ok) EXPECT_EQ(out, c.want);
+    }
+
+    size_t slack = 0;
+    /* proportional 1/8 of a long field, floored by fixed terminators */
+    EXPECT_EQ(ngx_noz_alloc_dynamic_slack(4096, 1, 8, 4, &slack), NGX_NOZ_OK);
+    EXPECT_EQ(slack, 512u);
+    EXPECT_EQ(ngx_noz_alloc_dynamic_slack(8, 1, 8, 4, &slack), NGX_NOZ_OK);
+    EXPECT_EQ(slack, 4u);
+    EXPECT_EQ(ngx_noz_alloc_dynamic_slack(8, 1, 0, 4, &slack), NGX_NOZ_ERROR);
+}

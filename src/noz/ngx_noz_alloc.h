@@ -219,6 +219,130 @@ ngx_noz_alloc_reject_threshold32(ngx_noz_uint_t bound)
     return (ngx_noz_uint_t) ((0U - bound) % bound);
 }
 
+/* Cost of a power-of-two allocation order: 1 << order units, checked. */
+ngx_noz_inline ngx_noz_int_t
+ngx_noz_alloc_order_units(unsigned int order, size_t *out)
+{
+    if (out == NULL || order >= sizeof(size_t) * 8 - 1) {
+        if (out != NULL) {
+            *out = NGX_NOZ_SIZE_SENTINEL;
+        }
+        return NGX_NOZ_ERROR;
+    }
+
+    *out = (size_t) 1 << order;
+    return NGX_NOZ_OK;
+}
+
+/*
+ * Fractional budget: total * num / den, raised to `floor`.
+ * Mirrors ring0 "available/4 or /8" and ring3 "available*3/4" shares while
+ * failing closed on zero denominator or multiplication overflow.
+ */
+ngx_noz_inline ngx_noz_int_t
+ngx_noz_alloc_fraction_budget(size_t total, size_t num, size_t den,
+    size_t floor, size_t *out)
+{
+    size_t  product, share;
+
+    if (out == NULL || den == 0) {
+        return NGX_NOZ_ERROR;
+    }
+
+    if (ngx_noz_mul_size(total, num, &product) != NGX_NOZ_OK) {
+        *out = NGX_NOZ_SIZE_SENTINEL;
+        return NGX_NOZ_ERROR;
+    }
+
+    share = product / den;
+    *out = share < floor ? floor : share;
+    return NGX_NOZ_OK;
+}
+
+/* Hard ceiling derived as a multiple of the soft budget, checked. */
+ngx_noz_inline ngx_noz_int_t
+ngx_noz_alloc_hard_from_budget(size_t budget, size_t multiplier, size_t *out)
+{
+    if (out == NULL || multiplier == 0) {
+        return NGX_NOZ_ERROR;
+    }
+
+    return ngx_noz_mul_size(budget, multiplier, out);
+}
+
+/*
+ * Explicit shrink-to-headroom grant. Given a holder at `held` and a desired
+ * `request`, return the largest grant that stays within `hard`; zero when no
+ * headroom exists. Callers that cannot shorten a request (e.g. a fixed-length
+ * mapping) must treat a result below request as rejection instead.
+ */
+ngx_noz_inline size_t
+ngx_noz_alloc_grant_to_headroom(size_t held, size_t request, size_t hard)
+{
+    size_t  headroom;
+
+    if (request == 0 || held >= hard) {
+        return 0;
+    }
+
+    headroom = hard - held;
+    return request < headroom ? request : headroom;
+}
+
+/*
+ * Length of shard `index` when splitting `total` bytes into fixed `unit`
+ * shards: min(unit, total - index*unit). Returns ERROR when index starts past
+ * the end or index*unit overflows. This is the last-block boundary correction
+ * that avoids allocating/processing one phantom extra shard.
+ */
+ngx_noz_inline ngx_noz_int_t
+ngx_noz_alloc_shard_length(size_t total, size_t unit, size_t index,
+    size_t *out)
+{
+    size_t  start, remaining;
+
+    if (out == NULL || unit == 0) {
+        return NGX_NOZ_ERROR;
+    }
+
+    if (ngx_noz_mul_size(index, unit, &start) != NGX_NOZ_OK
+        || start >= total)
+    {
+        *out = 0;
+        return NGX_NOZ_ERROR;
+    }
+
+    remaining = total - start;
+    *out = remaining < unit ? remaining : unit;
+    return NGX_NOZ_OK;
+}
+
+/*
+ * Proportional dynamic slack: a margin of content*num/den, floored at
+ * `min_slack` (the protocol's fixed terminators). Used when the required slack
+ * grows with variable-length fields while keeping a small absolute floor.
+ */
+ngx_noz_inline ngx_noz_int_t
+ngx_noz_alloc_dynamic_slack(size_t content, size_t num, size_t den,
+    size_t min_slack, size_t *out)
+{
+    size_t  proportional;
+
+    if (out == NULL || den == 0) {
+        return NGX_NOZ_ERROR;
+    }
+
+    if (ngx_noz_alloc_fraction_budget(content, num, den, 0, &proportional)
+        != NGX_NOZ_OK)
+    {
+        *out = NGX_NOZ_SIZE_SENTINEL;
+        return NGX_NOZ_ERROR;
+    }
+
+    *out = proportional < min_slack ? min_slack : proportional;
+    return NGX_NOZ_OK;
+}
+
 #ifdef __cplusplus
 }
 #endif
