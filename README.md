@@ -18,15 +18,18 @@
 
 ## 二、源码扩张与嵌入落点
 
-| nginx 区域 | NOZ 模块 | 嵌入的安全/数学能力 |
-| --- | --- | --- |
-| `src/core` | `ngx_noz_math`、`ngx_noz_security`、`ngx_noz_swap` | 检查型算术、常数时间比较、数组尺寸守卫、内存/磁盘交换判定 |
-| `src/event` | `ngx_noz_registry` | 事件/处理器动态登记，哈希 O(1) 派发 |
-| `src/http` | `ngx_noz_pool`、`ngx_noz_resume` | 连接池动态伸缩、并发准入、已建立连接崩溃转储重拾 |
-| `src/stream` / `src/http` | `ngx_noz_chunk` | 流/包/分片大小动态带宽调整（EMA + 上下界钳制） |
-| `src/mail` | `ngx_mail_qq` | QQ/Foxmail 邮箱适配、本地一次性服务记录、告警/崩溃可选转发 |
-| `src/misc` | 复用上述头文件，作为模块级接入点 | 安全守卫与数学工具 |
-| `src/os` | `ngx_noz_resume` 持久化钩子 | 世代单调校验、CRC 防篡改 |
+> 状态口径：**已接入** = 已落到 nginx 真实调用点并通过本体编译/冒烟；**待接入** = `src/noz/` 独立可编译层，尚未挂进进程生命周期。
+
+| nginx 区域 | NOZ 模块 | 嵌入的安全/数学能力 | 状态 |
+| --- | --- | --- | --- |
+| `src/core` | `ngx_noz_math`、`ngx_noz_security`、`ngx_noz_swap` | 检查型算术、常数时间比较、数组尺寸守卫、内存/磁盘交换判定 | 检查型算术已接入 palloc/array/list/buf/request_body；`swap` 待接入 |
+| `src/event` | `ngx_noz_registry` | 事件/处理器动态登记，哈希 O(1) 派发 | 待接入（event 驱动已是槽位索引 O(1)，空闲连接为 LIFO 栈，不做冗余哈希） |
+| `src/http` | `ngx_noz_pool`、`ngx_noz_resume` | 连接池动态伸缩、并发准入、已建立连接崩溃转储重拾 | 待接入真实 request/upstream 生命周期 |
+| `src/stream` / `src/http` | `ngx_noz_chunk` | 流/包/分片大小动态带宽调整（EMA + 上下界钳制） | 待接入真实缓冲/分片路径 |
+| `src/http` | `ngx_noz_security` | 口令哈希常数时间比较，防时序侧信道 | **已接入** `ngx_http_auth_basic_module.c` |
+| `src/mail` | `ngx_mail_qq` | QQ/Foxmail 邮箱适配、本地一次性服务记录、告警/崩溃可选转发 | 适配层就绪；挂真实告警路径待接入 |
+| `src/misc` | 复用上述头文件，作为模块级接入点 | 安全守卫与数学工具 | 待接入 |
+| `src/os` | `ngx_noz_resume` 持久化钩子 | 世代单调校验、CRC 防篡改 | 待接入 |
 
 ## 三、深度改造 / 保护 / 优化的函数签名
 
@@ -154,9 +157,11 @@ googletest 1.18.0 预编译库位于 `T:/`（静态 `/MT`，C++17），测试树
 scripts\build-noz-tests.cmd
 ```
 
-- 8 个 gtest 套件、**32 个用例**全部通过（数学 / 登记 / 连接池 / 重拾 / 分片 /
+- 8 个 gtest 套件、**35 个用例**全部通过（数学 / 登记 / 连接池 / 重拾 / 分片 /
   交换 / 安全 / 邮件）。
-- 基准对照「线性扫描基线」与「NOZ 动态结构」，记录见 `tests/noz/bench-result.txt`。
+- 基准对照「独立线性扫描基线」与「NOZ 动态结构」，记录见 `tests/noz/bench-result.txt`。
+  注意：该基线是 NOZ 层自带的朴素扫描，**尚未替换为 nginx 现有实现**；与真实 nginx
+  热路径的 ≥17% 对照在 P5 完成，当前提速数字不脱离该口径解读。
   在 MSVC Release 静态 MT 下：
 
 | 操作 | 基线 ns/op | NOZ ns/op | 提速 |
@@ -164,8 +169,8 @@ scripts\build-noz-tests.cmd
 | 注册表查询 | ~313 | ~5.6 | 数千 % |
 | 连接池取/放 | ~96 | ~3.1 | 约 30 倍 |
 
-> 提速比例随条目数、编译器与硬件变化；上表为本地实测快照，不脱离环境解读。
-> 核心结构路径均达到并超过 17% 的目标线。
+> 提速比例随条目数、编译器与硬件变化；上表为本地实测快照。与真实 nginx 实现的
+> ≥17% 对照尚未完成，不据此宣称本体性能达标。
 
 ## 六、第三方依赖归属
 
