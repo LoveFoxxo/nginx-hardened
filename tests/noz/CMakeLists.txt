@@ -36,6 +36,7 @@ enable_testing()
 set(NOZ_TESTS
     test_math
     test_core_math
+    test_alloc
     test_registry
     test_pool
     test_resume

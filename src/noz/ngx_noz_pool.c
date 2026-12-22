@@ -1,5 +1,6 @@
 #include "ngx_noz_pool.h"
 #include "ngx_noz_math.h"
+#include "ngx_noz_alloc.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -28,7 +29,7 @@ ngx_noz_pool_watermark(const ngx_noz_pool_t *pool)
 static ngx_noz_int_t
 ngx_noz_pool_grow(ngx_noz_pool_t *pool)
 {
-    size_t               new_cap, i;
+    size_t               new_cap, need, slot_bytes, stack_bytes, i;
     ngx_noz_pool_slot_t *slots;
     ngx_noz_uint_t       *free_stack;
 
@@ -36,25 +37,33 @@ ngx_noz_pool_grow(ngx_noz_pool_t *pool)
         return NGX_NOZ_ERROR;
     }
 
-    new_cap = pool->capacity * 2;
-    if (new_cap > pool->max) {
-        new_cap = pool->max;
-    }
-
-    if (ngx_noz_valid_size(new_cap) != NGX_NOZ_OK) {
+    /* Need at least one more slot; geometric 2x growth clamped to max. */
+    if (ngx_noz_add_size(pool->capacity, 1, &need) != NGX_NOZ_OK
+        || ngx_noz_alloc_grow_geometric(pool->capacity, need, 2, 1,
+                                        pool->max, &new_cap) != NGX_NOZ_OK
+        || new_cap <= pool->capacity)
+    {
         return NGX_NOZ_ERROR;
     }
 
-    slots = (ngx_noz_pool_slot_t *) realloc(pool->slots,
-        new_cap * sizeof(ngx_noz_pool_slot_t));
+    if (ngx_noz_mul_size(new_cap, sizeof(ngx_noz_pool_slot_t), &slot_bytes)
+        != NGX_NOZ_OK
+        || ngx_noz_mul_size(new_cap, sizeof(ngx_noz_uint_t), &stack_bytes)
+        != NGX_NOZ_OK)
+    {
+        return NGX_NOZ_ERROR;
+    }
+
+    slots = (ngx_noz_pool_slot_t *) realloc(pool->slots, slot_bytes);
     if (slots == NULL) {
         return NGX_NOZ_ERROR;
     }
     pool->slots = slots;
 
-    free_stack = (ngx_noz_uint_t *) realloc(pool->free_stack,
-        new_cap * sizeof(ngx_noz_uint_t));
+    free_stack = (ngx_noz_uint_t *) realloc(pool->free_stack, stack_bytes);
     if (free_stack == NULL) {
+        /* slots was already grown; keep the old stack valid and let the
+         * caller treat this as a failed acquire rather than corrupting it. */
         return NGX_NOZ_ERROR;
     }
     pool->free_stack = free_stack;

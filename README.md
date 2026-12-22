@@ -22,7 +22,7 @@
 
 | nginx 区域 | NOZ 模块 | 嵌入的安全/数学能力 | 状态 |
 | --- | --- | --- | --- |
-| `src/core` | `ngx_noz_math`、`ngx_noz_security`、`ngx_noz_swap` | 检查型算术、常数时间比较、数组尺寸守卫、内存/磁盘交换判定 | 检查型算术已接入 palloc/array/list/buf/request_body；`swap` 待接入 |
+| `src/core` | `ngx_noz_math`、`ngx_noz_alloc`、`ngx_noz_security`、`ngx_noz_swap` | 检查型算术、分配/准入策略引擎、常数时间比较、数组尺寸守卫、内存/磁盘交换判定 | 检查型算术已接入 palloc/array/list/buf/request_body；分配引擎已用于 `ngx_noz_pool`；`swap` 待接入 |
 | `src/event` | `ngx_noz_registry` | 事件/处理器动态登记，哈希 O(1) 派发 | 待接入（event 驱动已是槽位索引 O(1)，空闲连接为 LIFO 栈，不做冗余哈希） |
 | `src/http` | `ngx_noz_pool`、`ngx_noz_resume` | 连接池动态伸缩、并发准入、已建立连接崩溃转储重拾 | 待接入真实 request/upstream 生命周期 |
 | `src/stream` / `src/http` | `ngx_noz_chunk` | 流/包/分片大小动态带宽调整（EMA + 上下界钳制） | 待接入真实缓冲/分片路径 |
@@ -170,6 +170,29 @@ static ngx_int_t ngx_http_upstream_sticky_cookie_insert(
 > `ngx_priv_math_valid_size` / `ngx_priv_math_sat_add_size`，与 `ngx_noz_math`
 > 语义一致。
 
+### 3.10 分配 / 准入策略引擎（`src/noz/ngx_noz_alloc.h`）
+
+从 Lifox 内存准入实现抽象出的用户态纯策略（不拷贝 GPL 内核代码），全部带溢出
+检查；`ngx_noz_pool` 的扩容已改用其中的几何增长与元素字节乘法：
+
+```c
+ngx_noz_int_t ngx_noz_alloc_ceil_units(size_t n, size_t unit, size_t *out);
+ngx_noz_int_t ngx_noz_alloc_with_slack(size_t content, size_t slack, size_t *out);
+ngx_noz_int_t ngx_noz_alloc_grow_geometric(size_t cur, size_t min_need,
+                    size_t num, size_t den, size_t hard, size_t *out);
+size_t        ngx_noz_alloc_grant_floor_half(size_t request);
+ngx_noz_int_t ngx_noz_alloc_weighted_share(size_t total, size_t weight,
+                    size_t weight_sum, size_t floor, size_t *out);
+size_t        ngx_noz_alloc_hysteresis(size_t prev, size_t candidate,
+                    size_t deadband);
+ngx_noz_admit_t ngx_noz_alloc_admission(size_t held, size_t request,
+                    size_t budget, size_t hard);   /* FULL / HALF / DENY */
+ngx_noz_uint_t  ngx_noz_alloc_reject_threshold32(ngx_noz_uint_t bound);
+```
+
+> 这些是可复用策略，不直接改变小静态文件 GET 的 QPS；其性能价值需在连接池/
+> 缓冲/多 peer 等会反复扩容或准入的负载上，用 `bench/` 真实负载框架前后对比。
+
 ## 四、QQ / Foxmail 邮件适配说明
 
 - 收发服务：SMTP `smtp.qq.com:465`（SSL）；授权方式为**独立 SMTP 授权码**，不是
@@ -217,8 +240,8 @@ googletest 1.18.0 预编译库位于 `T:/`（静态 `/MT`，C++17），测试树
 scripts\build-noz-tests.cmd
 ```
 
-- 10 个 gtest 套件、**40 个用例**全部通过（核心检查算术 / 数学 / 登记 / 连接池 /
-  重拾 / 分片 / 交换 / 安全 / 告警 spool / 邮件；近亲边界用例已合并为表驱动）。
+- 11 个 gtest 套件、**46 个用例**全部通过（核心检查算术 / 分配策略引擎 / 数学 /
+  登记 / 连接池 / 重拾 / 分片 / 交换 / 安全 / 告警 spool / 邮件；近亲边界用例已合并为表驱动）。
 - 基准对照「独立线性扫描基线」与「NOZ 动态结构」，记录见 `tests/noz/bench-result.txt`。
   注意：该基线是 NOZ 层自带的朴素扫描，**尚未替换为 nginx 现有实现**；与真实 nginx
   热路径的 ≥17% 对照在 P5 完成，当前提速数字不脱离该口径解读。
