@@ -208,8 +208,37 @@ ngx_noz_int_t ngx_noz_alloc_dynamic_slack(size_t content, size_t num,
 
 真实消费方：`ngx_noz_pool_grow()` 用几何增长 + 检查型字节乘法；
 `ngx_noz_chunk` 通过 `ngx_noz_chunk_set_deadband()` 把 EMA 输出接入迟滞死区，
-避免分片尺寸在边界反复重分配（默认死区 0，保持原行为）。其余法则已被表驱动
-单测钉住，等待匹配的真实调用点，不为凑数塞进已是 O(1) 的结构。
+避免分片尺寸在边界反复重分配（默认死区 0，保持原行为）；
+`ngx_http_request_body.c` 的大 body 缓冲准入调用
+`ngx_noz_body_memory_grant()`（见 3.11）。其余法则已被表驱动单测钉住，等待匹配的
+真实调用点，不为凑数塞进已是 O(1) 的结构。
+
+### 3.11 大请求体内存准入（真实调用点，默认关闭）
+
+`ngx_http_read_client_request_body()` 在已知 `Content-Length` 且 body 超过 stock
+slack 阈值时，按“单请求硬顶 + 每 worker 在途预算 + 完整 headroom”决定是否分配
+一块精确内存缓冲以避免临时文件落盘；任一条件不满足即回退原流式/落盘路径。预算通过
+`ngx_pool_cleanup_t` 在请求池销毁时归还，worker 单线程无需加锁。
+
+```c
+/* src/noz/ngx_noz_alloc.h */
+size_t ngx_noz_body_memory_grant(size_t held, size_t need, size_t threshold,
+                    size_t per_request_max, size_t budget);
+
+/* src/http/ngx_http_request_body.c */
+static void ngx_http_noz_body_release(void *data);   /* pool cleanup 归还预算 */
+```
+
+```nginx
+# http/server/location；默认 0，完全保持 nginx 原行为
+noz_client_body_memory_max    1m;   /* 单请求允许免落盘的最大 body */
+noz_client_body_memory_budget 16m;  /* 每 worker 在途准入字节；0 => 16x max */
+```
+
+真实 POST 负载（drain 上游、512 KiB、c=16、2000×3、单 worker、0 错误）：
+关闭时中位 **295 QPS / p99 305.6ms**（落盘），开启 `max 1m budget 16m` 后
+**2071 QPS / p99 19.6ms**，约 **7.0× QPS、p99 降至 1/16**。超限与预算不足均验证
+正确回退且无错误。方法与原始 JSON 见 `bench/README.md`。
 
 ## 四、QQ / Foxmail 邮件适配说明
 
@@ -258,9 +287,9 @@ googletest 1.18.0 预编译库位于 `T:/`（静态 `/MT`，C++17），测试树
 scripts\build-noz-tests.cmd
 ```
 
-- 11 个 gtest 套件、**49 个用例**全部通过（核心检查算术 / 分配策略引擎 / 数学 /
-  登记 / 连接池 / 自适应分片 / 重拾 / 交换 / 安全 / 告警 spool / 邮件；
-  近亲边界用例已合并为表驱动）。
+- 11 个 gtest 套件、**50 个用例**全部通过（核心检查算术 / 分配策略与 body 准入
+  引擎 / 数学 / 登记 / 连接池 / 自适应分片 / 重拾 / 交换 / 安全 / 告警 spool /
+  邮件；近亲边界用例已合并为表驱动）。
 - 基准对照「独立线性扫描基线」与「NOZ 动态结构」，记录见 `tests/noz/bench-result.txt`。
   注意：该基线是 NOZ 层自带的朴素扫描，**尚未替换为 nginx 现有实现**；与真实 nginx
   热路径的 ≥17% 对照在 P5 完成，当前提速数字不脱离该口径解读。

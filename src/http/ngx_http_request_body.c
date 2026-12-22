@@ -8,6 +8,7 @@
 #include <ngx_config.h>
 #include <ngx_core.h>
 #include <ngx_http.h>
+#include <ngx_noz_alloc.h>
 
 
 static void ngx_http_read_client_request_body_handler(ngx_http_request_t *r);
@@ -26,6 +27,26 @@ static ngx_int_t ngx_http_request_body_length_filter(ngx_http_request_t *r,
     ngx_chain_t *in);
 static ngx_int_t ngx_http_request_body_chunked_filter(ngx_http_request_t *r,
     ngx_chain_t *in);
+
+
+/*
+ * Per-worker bytes currently granted to large in-memory request bodies.
+ * nginx workers are single-threaded event loops, so no lock is needed. Each
+ * grant registers a pool cleanup that returns the bytes when the request
+ * pool is destroyed, keeping the budget tied to in-flight requests.
+ */
+static size_t  ngx_http_noz_body_held;
+
+
+static void
+ngx_http_noz_body_release(void *data)
+{
+    size_t  *granted = data;
+
+    if (granted != NULL && *granted <= ngx_http_noz_body_held) {
+        ngx_http_noz_body_held -= *granted;
+    }
+}
 
 
 ngx_int_t
@@ -188,7 +209,56 @@ ngx_http_read_client_request_body(ngx_http_request_t *r,
         }
 
     } else {
-        size = clcf->client_body_buffer_size;
+        size_t  base_size = clcf->client_body_buffer_size;
+        size_t  threshold = size;
+
+        size = base_size;
+
+        /*
+         * NOZ opt-in: for a known-length body larger than the stock slack
+         * threshold, admit one exact in-memory buffer under a per-request
+         * hard cap and a per-worker in-flight budget. Any denial (unknown
+         * length, over cap/budget, overflow) keeps the stock streaming and
+         * temporary-file path. Disabled unless configured.
+         */
+        if (!r->headers_in.chunked
+            && clcf->noz_body_memory_max > 0
+            && rb->rest > 0
+            && rb->rest <= (off_t) NGX_NOZ_SIZE_SENTINEL)
+        {
+            size_t  need = (size_t) rb->rest;
+            size_t  budget = clcf->noz_body_memory_budget;
+            size_t  grant;
+
+            if (r->request_body_in_single_buf) {
+                need = ngx_priv_math_sat_add_size(need, preread);
+            }
+
+            if (budget == 0) {
+                if (ngx_noz_alloc_hard_from_budget(
+                        clcf->noz_body_memory_max, 16, &budget)
+                    != NGX_NOZ_OK)
+                {
+                    budget = clcf->noz_body_memory_max;
+                }
+            }
+
+            grant = ngx_noz_body_memory_grant(
+                ngx_http_noz_body_held, need, threshold,
+                clcf->noz_body_memory_max, budget);
+
+            if (grant > 0) {
+                ngx_pool_cleanup_t  *cln;
+
+                cln = ngx_pool_cleanup_add(r->pool, sizeof(size_t));
+                if (cln != NULL) {
+                    ngx_http_noz_body_held += grant;
+                    *(size_t *) cln->data = grant;
+                    cln->handler = ngx_http_noz_body_release;
+                    size = grant;
+                }
+            }
+        }
     }
 
     rb->buf = ngx_create_temp_buf(r->pool, size);

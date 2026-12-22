@@ -95,6 +95,10 @@ def main():
                     help="comma list of POST body sizes in KiB")
     ap.add_argument("--body-buffer", default="16k",
                     help="nginx client_body_buffer_size for this run")
+    ap.add_argument("--mem-max", default="0",
+                    help="noz_client_body_memory_max (0 disables admission)")
+    ap.add_argument("--mem-budget", default="0",
+                    help="noz_client_body_memory_budget (0 = 16x max)")
     ap.add_argument("--timeout", type=float, default=30.0)
     args = ap.parse_args()
 
@@ -112,6 +116,8 @@ def main():
     conf_text = conf_text.replace(
         "client_body_buffer_size 16k;",
         f"client_body_buffer_size {args.body_buffer};")
+    conf_text = conf_text.replace("__NOZ_MEM_MAX__", args.mem_max)
+    conf_text = conf_text.replace("__NOZ_MEM_BUDGET__", args.mem_budget)
     (prefix / "conf" / "nginx.conf").write_text(conf_text, encoding="utf-8")
 
     pid_file = prefix / "logs" / "nginx.pid"
@@ -170,6 +176,8 @@ def main():
             "concurrency": args.concurrency,
             "runs_per_scenario": args.runs,
             "client_body_buffer_size": args.body_buffer,
+            "noz_body_memory_max": args.mem_max,
+            "noz_body_memory_budget": args.mem_budget,
             "proxy_request_buffering": "on",
             "scenarios": results,
         }

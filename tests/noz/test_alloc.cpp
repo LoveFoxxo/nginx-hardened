@@ -170,3 +170,36 @@ TEST(noz_alloc, shard_boundary_and_dynamic_slack)
     EXPECT_EQ(slack, 4u);
     EXPECT_EQ(ngx_noz_alloc_dynamic_slack(8, 1, 0, 4, &slack), NGX_NOZ_ERROR);
 }
+
+TEST(noz_alloc, body_memory_gate_table)
+{
+    struct C {
+        size_t held, need, threshold, max, budget;
+        size_t want;
+    };
+    const C cases[] = {
+        /* disabled when cap or budget is zero (stock behavior) */
+        {0, 512*1024, 20*1024, 0, 16u<<20, 0},
+        {0, 512*1024, 20*1024, 1u<<20, 0, 0},
+        /* small body already handled by stock exact-buffer branch */
+        {0, 8*1024, 20*1024, 1u<<20, 16u<<20, 0},
+        /* over per-request hard cap: spill */
+        {0, 2u<<20, 20*1024, 1u<<20, 16u<<20, 0},
+        /* over per-worker budget: spill */
+        {0, 4u<<20, 20*1024, 8u<<20, 2u<<20, 0},
+        /* budget nearly full: 1m request no longer fits -> deny */
+        {(15u<<20) + 512*1024, 1u<<20, 20*1024, 2u<<20, 16u<<20, 0},
+        /* happy path: exact grant */
+        {0, 512*1024, 20*1024, 1u<<20, 16u<<20, 512*1024},
+        /* headroom exactly fits */
+        {(16u<<20) - 512*1024, 512*1024, 20*1024, 1u<<20, 16u<<20, 512*1024},
+        /* one byte over remaining headroom: deny */
+        {(16u<<20) - 512*1024 + 1, 512*1024, 20*1024, 1u<<20, 16u<<20, 0},
+    };
+
+    for (const auto &c : cases) {
+        EXPECT_EQ(ngx_noz_body_memory_grant(c.held, c.need, c.threshold,
+                                            c.max, c.budget), c.want)
+            << "held=" << c.held << " need=" << c.need;
+    }
+}

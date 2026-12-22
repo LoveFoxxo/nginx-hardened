@@ -343,6 +343,46 @@ ngx_noz_alloc_dynamic_slack(size_t content, size_t num, size_t den,
     return NGX_NOZ_OK;
 }
 
+/*
+ * Admission decision for buffering one known-length HTTP request body in a
+ * single memory buffer instead of spilling to a temporary file.
+ *
+ * Returns the exact granted buffer size (== need) only when all hold:
+ *   - the feature is enabled (per_request_max > 0 and budget > 0);
+ *   - the body is larger than the stock slack threshold (small bodies already
+ *     get an exact buffer through the normal path);
+ *   - it fits the per-request hard cap and the per-worker in-flight budget;
+ *   - FULL admission and full headroom are available.
+ * Otherwise returns 0 and the caller must use its stock streaming/spill path.
+ *
+ * `threshold` is the stock expanded client_body_buffer_size used to decide
+ * the small-body exact allocation; `held` is the worker's current granted
+ * bytes and is maintained with a pool cleanup by the nginx call site.
+ */
+ngx_noz_inline size_t
+ngx_noz_body_memory_grant(size_t held, size_t need, size_t threshold,
+    size_t per_request_max, size_t budget)
+{
+    if (per_request_max == 0 || budget == 0 || need == 0
+        || threshold >= NGX_NOZ_SIZE_SENTINEL || need <= threshold
+        || need > per_request_max || need > budget)
+    {
+        return 0;
+    }
+
+    if (ngx_noz_alloc_admission(held, need, budget, budget)
+        != NGX_NOZ_ADMIT_FULL)
+    {
+        return 0;
+    }
+
+    if (ngx_noz_alloc_grant_to_headroom(held, need, budget) != need) {
+        return 0;
+    }
+
+    return need;
+}
+
 #ifdef __cplusplus
 }
 #endif

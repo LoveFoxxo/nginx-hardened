@@ -68,11 +68,45 @@ Interpretation (measured, not assumed):
   25% slack, shrinks to the exact known `Content-Length`, and floors zero at
   one byte (`ngx_http_request_body.c`). An EMA chunk controller there would add
   read iterations, so it was deliberately **not** inserted.
-- Keeping 512 KiB in memory is ~6.4x QPS and ~16x lower p99 on this box, but a
+- Keeping 512 KiB in memory is ~6-7x QPS and ~15x lower p99 on this box, but a
   global large buffer multiplies per-connection memory by
-  `worker_connections`. The safe code follow-up is an **opt-in, content-length
-  gated, globally byte-budgeted** memory admission (the `ngx_noz_alloc`
-  FULL/HALF/DENY + headroom policies) rather than changing the default buffer.
+  `worker_connections`.
+
+## Opt-in admission: `noz_client_body_memory_max`
+
+Instead of changing the default buffer, the NOZ admission path grants an exact
+in-memory buffer only for a **known-length** body larger than the stock slack
+threshold, within a per-request hard cap and a per-worker in-flight budget
+(pool-cleanup accounted). Any denial — chunked/unknown length, over the
+per-request cap, or over budget — falls back to the stock streaming/temp-file
+path. Directives (default `0` = off, stock behavior):
+
+```nginx
+noz_client_body_memory_max    1m;   # per-request hard cap
+noz_client_body_memory_budget 16m;  # per-worker in-flight bytes; 0 => 16x max
+```
+
+A/B on the same binary, 512 KiB POST, c=16, 2000 requests x3, single worker,
+`client_body_buffer_size 16k`, drain upstream, 0 errors:
+
+| Config | Path | QPS median | p50 ms | p99 ms |
+| --- | --- | ---: | ---: | ---: |
+| admission off (`max 0`) | temp-file spill | 295.4 | 35.93 | 305.58 |
+| admission on (`max 1m`, `budget 16m`) | admitted memory | 2071.0 | 6.56 | 19.64 |
+
+Correctness checks: a 2 MiB body with `max 1m` is denied and spills (200,
+0 errors); a 1 MiB budget under c=16 denies excess concurrent bodies and
+returns to spill performance without errors. Raw JSON records are saved by
+`run_body_bench.py` under `results/`.
+
+Run:
+
+```powershell
+python bench/run_body_bench.py --requests 2000 --warmup 200 --runs 3 `
+  --body-kb 512 --body-buffer 16k                         # off
+python bench/run_body_bench.py --requests 2000 --warmup 200 --runs 3 `
+  --body-kb 512 --body-buffer 16k --mem-max 1m --mem-budget 16m
+```
 
 ## Comparison rules
 
