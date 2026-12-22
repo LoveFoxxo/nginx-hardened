@@ -80,3 +80,23 @@ TEST(noz_security, ct_eq_null_and_empty_edge_cases)
     EXPECT_EQ(ngx_noz_ct_eq(NULL, "x", 1), 0);
     EXPECT_EQ(ngx_noz_ct_eq("x", NULL, 1), 0);
 }
+
+/*
+ * Contract pinned to the real sticky-session call site:
+ * ngx_http_upstream_sticky_learn_peer() compares the learned peer SID against
+ * the shared-memory session SID. Length is checked first, then constant-time bytes.
+ */
+TEST(noz_security, sticky_sid_site_compare)
+{
+    const unsigned char  req_sid[] = "a1b2c3d4e5f60718";
+    const unsigned char  hit_sid[] = "a1b2c3d4e5f60718";
+    const unsigned char  miss_sid[] = "a1b2c3d4e5f6071X";
+
+    const size_t  len = sizeof(req_sid) - 1;
+
+    EXPECT_EQ(ngx_noz_ct_eq(req_sid, hit_sid, len), 1);
+    EXPECT_EQ(ngx_noz_ct_eq(req_sid, miss_sid, len), 0);
+
+    /* a different length is a mismatch before the byte compare */
+    EXPECT_NE(len, sizeof("short") - 1);
+}

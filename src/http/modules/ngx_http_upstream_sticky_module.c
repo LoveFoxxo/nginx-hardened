@@ -8,6 +8,7 @@
 #include <ngx_core.h>
 #include <ngx_http.h>
 #include <ngx_md5.h>
+#include <ngx_noz_security.h>
 
 
 #define NGX_HTTP_STICKY_COOKIE_MAX_EXPIRES  2145916555
@@ -472,8 +473,12 @@ ngx_http_upstream_sticky_learn_peer(ngx_http_upstream_sticky_peer_data_t *stp,
     sn = ngx_http_upstream_sticky_sess_lookup(sess, &key);
 
     if (sn) {
+        /*
+         * Constant-time SID comparison under the shared-memory lock: do not
+         * leak a matching session prefix through compare timing.
+         */
         if (pc->sid->len != sn->sid_len
-            || ngx_memcmp(pc->sid->data, sn->sid, sn->sid_len) != 0)
+            || ngx_noz_ct_eq(pc->sid->data, sn->sid, sn->sid_len) != 1)
         {
             ngx_log_debug2(NGX_LOG_DEBUG_HTTP, pc->log, 0,
                            "sticky: session \"%V\" reused for SID \"%V\"",
