@@ -26,7 +26,7 @@
 | `src/event` | `ngx_noz_registry` | 事件/处理器动态登记，哈希 O(1) 派发 | 待接入（event 驱动已是槽位索引 O(1)，空闲连接为 LIFO 栈，不做冗余哈希） |
 | `src/http` | `ngx_noz_pool`、`ngx_noz_resume` | 连接池动态伸缩、并发准入、已建立连接崩溃转储重拾 | 待接入真实 request/upstream 生命周期 |
 | `src/stream` / `src/http` | `ngx_noz_chunk` | 流/包/分片大小动态带宽调整（EMA + 上下界钳制） | 待接入真实缓冲/分片路径 |
-| `src/http` | `ngx_noz_security` | 口令哈希、sticky 会话 SID 常数时间比较，防时序侧信道 | **已接入** `ngx_http_auth_basic_module.c`、`ngx_http_upstream_sticky_module.c` |
+| `src/http` | `ngx_noz_security`、`ngx_math` | 口令/SID 常数时间比较；sticky Cookie 长度逐项检查累加防溢出 | **已接入** `ngx_http_auth_basic_module.c`、`ngx_http_upstream_sticky_module.c` |
 | `src/mail` | `ngx_mail_qq`、`ngx_noz_alert` | QQ/Foxmail 适配、本地一次性服务记录、告警 spool 帧；旁路 `noz-alertd` CLI 已可 record/list | 适配与 spool codec/CLI 就绪；nginx 致命点自动落盘与 SMTP/TLS drain 待接入 |
 | `src/misc` | 复用上述头文件，作为模块级接入点 | 安全守卫与数学工具 | 待接入 |
 | `src/os` | `ngx_noz_resume` 持久化钩子 | 世代单调校验、CRC 防篡改 | 待接入 |
@@ -155,6 +155,14 @@ static void ngx_http_upstream_sticky_learn_peer(
 /*   会话学习命中分支中
  *   ngx_memcmp(pc->sid->data, sn->sid, sn->sid_len)
  *   -> 长度预检 + ngx_noz_ct_eq(...)，会话 SID 常数时间比较 */
+
+/* src/http/modules/ngx_http_upstream_sticky_module.c */
+static ngx_int_t ngx_http_upstream_sticky_cookie_insert(
+                    ngx_peer_connection_t *pc,
+                    ngx_http_upstream_sticky_peer_data_t *stp);
+/*   多处 len += 名称/SID/路径/固定协议分隔符，随后单次 ngx_pnalloc(len)
+ *   -> 逐项经 ngx_priv_math_add_size 检查累加（ngx_http_upstream_sticky_len_add），
+ *      溢出在分配前返回 NGX_ERROR，避免回绕成小缓冲后的线性越界写 */
 ```
 
 > `src/core` 分配/扩容/偏移路径（`ngx_palloc.c`、`ngx_array.c`、`ngx_list.c`、
@@ -209,8 +217,8 @@ googletest 1.18.0 预编译库位于 `T:/`（静态 `/MT`，C++17），测试树
 scripts\build-noz-tests.cmd
 ```
 
-- 9 个 gtest 套件、**36 个用例**全部通过（数学 / 登记 / 连接池 / 重拾 / 分片 /
-  交换 / 安全 / 告警 spool / 邮件；近亲边界用例已合并为表驱动）。
+- 10 个 gtest 套件、**40 个用例**全部通过（核心检查算术 / 数学 / 登记 / 连接池 /
+  重拾 / 分片 / 交换 / 安全 / 告警 spool / 邮件；近亲边界用例已合并为表驱动）。
 - 基准对照「独立线性扫描基线」与「NOZ 动态结构」，记录见 `tests/noz/bench-result.txt`。
   注意：该基线是 NOZ 层自带的朴素扫描，**尚未替换为 nginx 现有实现**；与真实 nginx
   热路径的 ≥17% 对照在 P5 完成，当前提速数字不脱离该口径解读。

@@ -22,6 +22,7 @@ add_library(noz STATIC
 target_include_directories(noz PUBLIC
     ../../src/noz
     ../../src/mail
+    ../../src/core
 )
 if(MSVC)
     target_compile_options(noz PRIVATE /W4 /D_CRT_SECURE_NO_WARNINGS)
@@ -34,6 +35,7 @@ enable_testing()
 
 set(NOZ_TESTS
     test_math
+    test_core_math
     test_registry
     test_pool
     test_resume

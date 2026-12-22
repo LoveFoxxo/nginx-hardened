@@ -8,6 +8,7 @@
 #include <ngx_core.h>
 #include <ngx_http.h>
 #include <ngx_md5.h>
+#include <ngx_math.h>
 #include <ngx_noz_security.h>
 
 
@@ -559,6 +560,23 @@ ngx_http_upstream_sticky_notify_peer(ngx_peer_connection_t *pc, void *data,
 }
 
 
+/*
+ * Accumulate an exact cookie buffer length (content plus fixed protocol
+ * delimiters) with overflow checking. The cookie is assembled into one
+ * allocation sized by this total, so a wrapped sum would become an
+ * undersized buffer and a linear overwrite; refuse the request instead.
+ */
+static ngx_inline ngx_int_t
+ngx_http_upstream_sticky_len_add(size_t *len, size_t add)
+{
+    if (ngx_priv_math_add_size(*len, add, len) != 0) {
+        return NGX_ERROR;
+    }
+
+    return NGX_OK;
+}
+
+
 static ngx_int_t
 ngx_http_upstream_sticky_cookie_insert(ngx_peer_connection_t *pc,
     ngx_http_upstream_sticky_peer_data_t *stp)
@@ -570,6 +588,7 @@ ngx_http_upstream_sticky_cookie_insert(ngx_peer_connection_t *pc,
     ngx_http_request_t                   *r;
     ngx_http_upstream_sticky_srv_conf_t  *stcf;
 
+    len = 0;
     stcf = stp->conf;
     r = stp->request;
 
@@ -595,7 +614,15 @@ ngx_http_upstream_sticky_cookie_insert(ngx_peer_connection_t *pc,
 
 #endif
 
-    len = stcf->cookie_name.len + 1 + pc->sid->len + stcf->cookie_path.len;
+    if (ngx_http_upstream_sticky_len_add(&len, stcf->cookie_name.len)
+        != NGX_OK
+        || ngx_http_upstream_sticky_len_add(&len, 1) != NGX_OK
+        || ngx_http_upstream_sticky_len_add(&len, pc->sid->len) != NGX_OK
+        || ngx_http_upstream_sticky_len_add(&len, stcf->cookie_path.len)
+           != NGX_OK)
+    {
+        return NGX_ERROR;
+    }
 
     ngx_str_set(&domain, "");
 
@@ -608,19 +635,37 @@ ngx_http_upstream_sticky_cookie_insert(ngx_peer_connection_t *pc,
     }
 
     if (domain.len) {
-        len += sizeof("; domain=") - 1 + domain.len;
+        if (ngx_http_upstream_sticky_len_add(&len,
+                sizeof("; domain=") - 1) != NGX_OK
+            || ngx_http_upstream_sticky_len_add(&len, domain.len) != NGX_OK)
+        {
+            return NGX_ERROR;
+        }
     }
 
     if (stcf->cookie_expires != (time_t) NGX_CONF_UNSET) {
-        len += sizeof(expires) - 1 + NGX_TIME_T_LEN;
+        if (ngx_http_upstream_sticky_len_add(&len,
+                sizeof(expires) - 1 + NGX_TIME_T_LEN)
+            != NGX_OK)
+        {
+            return NGX_ERROR;
+        }
     }
 
     if (stcf->cookie_httponly) {
-        len += sizeof(httponly) - 1;
+        if (ngx_http_upstream_sticky_len_add(&len, sizeof(httponly) - 1)
+            != NGX_OK)
+        {
+            return NGX_ERROR;
+        }
     }
 
     if (stcf->cookie_secure) {
-        len += sizeof(secure) - 1;
+        if (ngx_http_upstream_sticky_len_add(&len, sizeof(secure) - 1)
+            != NGX_OK)
+        {
+            return NGX_ERROR;
+        }
     }
 
     ngx_str_set(&samesite, "");
@@ -644,7 +689,12 @@ ngx_http_upstream_sticky_cookie_insert(ngx_peer_connection_t *pc,
     }
 
     if (samesite.len) {
-        len += sizeof("; samesite=") - 1 + samesite.len;
+        if (ngx_http_upstream_sticky_len_add(&len,
+                sizeof("; samesite=") - 1) != NGX_OK
+            || ngx_http_upstream_sticky_len_add(&len, samesite.len) != NGX_OK)
+        {
+            return NGX_ERROR;
+        }
     }
 
     data = ngx_pnalloc(r->pool, len);
