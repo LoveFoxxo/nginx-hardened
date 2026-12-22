@@ -34,6 +34,46 @@ before/after comparison, not absolute capacity claims.
 
 Raw record: `results/bench-20261223-043936-7f978bc.json`.
 
+## POST body buffering benchmark
+
+`loadgen.py` also supports `--method POST --body-kb N`. The body harness adds a
+stdlib drain upstream (`drain_server.py`) and a proxy config
+(`nginx-body.conf`) so nginx exercises real request-body reception, buffering
+and forwarding:
+
+```powershell
+python bench/run_body_bench.py --requests 2000 --warmup 200 --runs 3 `
+  --body-kb 8,512 --body-buffer 16k
+python bench/run_body_bench.py --requests 2000 --warmup 200 --runs 3 `
+  --body-kb 512 --body-buffer 1m
+```
+
+Median of 3 runs, c=16, single worker, `proxy_request_buffering on`,
+`client_max_body_size 64m`, same-box drain:
+
+| Body | `client_body_buffer_size` | Path | QPS median | p50 ms | p99 ms | Errors |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 8 KiB | 16k | memory | 5526.8 | 1.81 | 17.63 | 0 |
+| 512 KiB | 16k | temp file spill | 268.2 | 42.90 | 294.86 | 0 |
+| 512 KiB | 1m | memory | 1721.0 | 8.82 | 18.43 | 0 |
+
+Raw records: `results/body-20261223-050606-125115b.json` and
+`results/body-20261223-050643-125115b.json`.
+
+Interpretation (measured, not assumed):
+
+- The large-body cost is **bytes + temp-file I/O + forwarding**, not chunk
+  count. The receive loop already clamps each read to
+  `min(buffer free, body rest)` and the initial allocation already applies a
+  25% slack, shrinks to the exact known `Content-Length`, and floors zero at
+  one byte (`ngx_http_request_body.c`). An EMA chunk controller there would add
+  read iterations, so it was deliberately **not** inserted.
+- Keeping 512 KiB in memory is ~6.4x QPS and ~16x lower p99 on this box, but a
+  global large buffer multiplies per-connection memory by
+  `worker_connections`. The safe code follow-up is an **opt-in, content-length
+  gated, globally byte-budgeted** memory admission (the `ngx_noz_alloc`
+  FULL/HALF/DENY + headroom policies) rather than changing the default buffer.
+
 ## Comparison rules
 
 - Compare the same request count, concurrency, payload, worker count and

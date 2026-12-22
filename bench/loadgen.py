@@ -21,10 +21,14 @@ def percentile(sorted_values, q):
 
 
 def worker(host, port, path, total, counter, lock, latencies, errors,
-           timeout):
+           timeout, method="GET", body=None):
     conn = None
     local = []
     err = 0
+    headers = {"Connection": "keep-alive"}
+    if body is not None:
+        headers["Content-Length"] = str(len(body))
+        headers["Content-Type"] = "application/octet-stream"
 
     while True:
         with lock:
@@ -37,12 +41,12 @@ def worker(host, port, path, total, counter, lock, latencies, errors,
                 conn = http.client.HTTPConnection(host, port, timeout=timeout)
 
             t0 = time.perf_counter()
-            conn.request("GET", path, headers={"Connection": "keep-alive"})
+            conn.request(method, path, body=body, headers=headers)
             resp = conn.getresponse()
-            body = resp.read()
+            data = resp.read()
             dt = (time.perf_counter() - t0) * 1000.0
 
-            if resp.status != 200 or not body:
+            if resp.status != 200 or not data:
                 err += 1
             else:
                 local.append(dt)
@@ -74,7 +78,16 @@ def main():
     ap.add_argument("--requests", type=int, default=20000)
     ap.add_argument("--concurrency", type=int, default=16)
     ap.add_argument("--timeout", type=float, default=5.0)
+    ap.add_argument("--method", choices=["GET", "POST"], default="GET")
+    ap.add_argument("--body-kb", type=int, default=0,
+                    help="fixed request body size for POST (KiB)")
     args = ap.parse_args()
+
+    body = None
+    if args.method == "POST":
+        n = max(args.body_kb, 1) * 1024
+        alphabet = b"abcdefghijklmnopqrstuvwxyz"
+        body = (alphabet * (n // len(alphabet) + 1))[:n]
 
     # Warmup is driven by the caller via a separate small run; keep this pure.
     counter = [0]
@@ -88,7 +101,8 @@ def main():
         th = threading.Thread(
             target=worker,
             args=(args.host, args.port, args.path, args.requests,
-                  counter, lock, latencies, errors, args.timeout),
+                  counter, lock, latencies, errors, args.timeout,
+                  args.method, body),
         )
         threads.append(th)
         th.start()
@@ -100,6 +114,8 @@ def main():
     ordered = sorted(latencies)
 
     result = {
+        "method": args.method,
+        "body_bytes": len(body) if body is not None else 0,
         "requests": args.requests,
         "successful": len(latencies),
         "errors": errors[0],
