@@ -16,6 +16,7 @@ add_library(noz STATIC
     ../../src/noz/ngx_noz_chunk.c
     ../../src/noz/ngx_noz_swap.c
     ../../src/noz/ngx_noz_security.c
+    ../../src/noz/ngx_noz_alert.c
     ../../src/mail/ngx_mail_qq.c
 )
 target_include_directories(noz PUBLIC
@@ -39,6 +40,7 @@ set(NOZ_TESTS
     test_chunk
     test_swap
     test_security
+    test_alert
     test_mail_qq
 )
 

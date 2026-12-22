@@ -261,6 +261,22 @@ target_compile_options(nginx PRIVATE
 target_link_options(nginx PRIVATE /guard:cf /DYNAMICBASE /NXCOMPAT)
 target_link_libraries(nginx PRIVATE kernel32 user32 advapi32 ws2_32)
 
+# nginx-NOZ sidecar layer 1: durable alert spool CLI (static Release CRT).
+add_executable(noz_alertd
+    tools/noz-alertd.c
+    src/noz/ngx_noz_alert.c
+)
+target_include_directories(noz_alertd PRIVATE src/noz)
+target_compile_definitions(noz_alertd PRIVATE
+    NO_SYS_TYPES_H=1
+    _CRT_SECURE_NO_WARNINGS=1
+)
+target_compile_options(noz_alertd PRIVATE
+    /nologo /W4 /WX /GS /sdl
+    "$<$<CONFIG:Release>:/O2>"
+)
+target_link_options(noz_alertd PRIVATE /DYNAMICBASE /NXCOMPAT)
+
 install(TARGETS nginx RUNTIME DESTINATION sbin)
 install(DIRECTORY html/ DESTINATION html)
 foreach(file IN ITEMS mime.types fastcgi_params fastcgi.conf uwsgi_params scgi_params nginx.conf)

@@ -27,7 +27,7 @@
 | `src/http` | `ngx_noz_pool`、`ngx_noz_resume` | 连接池动态伸缩、并发准入、已建立连接崩溃转储重拾 | 待接入真实 request/upstream 生命周期 |
 | `src/stream` / `src/http` | `ngx_noz_chunk` | 流/包/分片大小动态带宽调整（EMA + 上下界钳制） | 待接入真实缓冲/分片路径 |
 | `src/http` | `ngx_noz_security` | 口令哈希、sticky 会话 SID 常数时间比较，防时序侧信道 | **已接入** `ngx_http_auth_basic_module.c`、`ngx_http_upstream_sticky_module.c` |
-| `src/mail` | `ngx_mail_qq` | QQ/Foxmail 邮箱适配、本地一次性服务记录、告警/崩溃可选转发 | 适配层就绪；挂真实告警路径待接入 |
+| `src/mail` | `ngx_mail_qq`、`ngx_noz_alert` | QQ/Foxmail 适配、本地一次性服务记录、告警 spool 帧；旁路 `noz-alertd` CLI 已可 record/list | 适配与 spool codec/CLI 就绪；nginx 致命点自动落盘与 SMTP/TLS drain 待接入 |
 | `src/misc` | 复用上述头文件，作为模块级接入点 | 安全守卫与数学工具 | 待接入 |
 | `src/os` | `ngx_noz_resume` 持久化钩子 | 世代单调校验、CRC 防篡改 | 待接入 |
 
@@ -174,6 +174,33 @@ static void ngx_http_upstream_sticky_learn_peer(
 - 崩溃 / 告警 / 异常是否转发给邮箱由 `alerts_enabled` 控制；默认关闭，显式开启后
   才生成邮件信封。
 
+### 4.1 旁路告警 spool（alertd 第一层，已落地）
+
+为避免在 worker 错误路径里同步做 TLS/SMTP 网络发送，告警先以 CRC 帧追加到本地
+spool，再由独立 drain 进程投递。当前已落地持久帧 codec 与静态 CLI
+`noz-alertd.exe`：
+
+```bat
+noz-alertd.exe record --spool logs\alerts.spool --level crit --gen 3 ^
+                      --msg "worker exited on signal"
+noz-alertd.exe list   --spool logs\alerts.spool
+```
+
+记录格式为单行 `<crc32>|<generation>|<unix_sec>|<level>|<message>`；换行与层级
+分隔符被规范化，消息正文允许包含 `|`。`list` 校验失败的行会标记为 `CORRUPT`
+并跳过（退出码 1），不中断整个 spool。对应签名：
+
+```c
+ngx_noz_int_t ngx_noz_alert_encode(uint32_t generation, uint64_t unix_sec,
+                    const char *level, const char *message,
+                    char *out, size_t cap, size_t *out_len);
+ngx_noz_int_t ngx_noz_alert_decode(const char *line, size_t len,
+                    ngx_noz_alert_view_t *out);
+```
+
+> 待接入：nginx 致命/退出点的非阻塞 spool 写入钩子，以及经
+> `smtp.qq.com:465` 的 TLS drain 投递。
+
 ## 五、测试与基准
 
 googletest 1.18.0 预编译库位于 `T:/`（静态 `/MT`，C++17），测试树在 `tests/noz/`。
@@ -182,8 +209,8 @@ googletest 1.18.0 预编译库位于 `T:/`（静态 `/MT`，C++17），测试树
 scripts\build-noz-tests.cmd
 ```
 
-- 8 个 gtest 套件、**36 个用例**全部通过（数学 / 登记 / 连接池 / 重拾 / 分片 /
-  交换 / 安全 / 邮件）。
+- 9 个 gtest 套件、**42 个用例**全部通过（数学 / 登记 / 连接池 / 重拾 / 分片 /
+  交换 / 安全 / 告警 spool / 邮件）。
 - 基准对照「独立线性扫描基线」与「NOZ 动态结构」，记录见 `tests/noz/bench-result.txt`。
   注意：该基线是 NOZ 层自带的朴素扫描，**尚未替换为 nginx 现有实现**；与真实 nginx
   热路径的 ≥17% 对照在 P5 完成，当前提速数字不脱离该口径解读。
