@@ -112,6 +112,30 @@ python bench/run_body_bench.py --requests 2000 --warmup 200 --runs 3 `
   --body-kb 512 --body-buffer 16k --mem-max 1m --mem-budget 16m
 ```
 
+### Paired interleaved A/B (preferred)
+
+Single-arm medians from separate nginx restarts still drift with disk/load.
+`run_body_ab.py` exposes `/off` and `/on` locations in **one worker**, warms
+both, then alternates arm order each round and pairs the QPS ratios:
+
+```powershell
+python bench/run_body_ab.py --rounds 5 --requests 2000 --body-kb 512 `
+  --mem-max 1m --mem-budget 16m
+```
+
+5 paired rounds, 512 KiB, c=16, 2000 requests/run, 0 errors
+(`results/ab-20261223-052927-e3f6513.json`):
+
+| Arm | QPS mean ± stdev | median | CV | p99 median |
+| --- | ---: | ---: | ---: | ---: |
+| off (spill) | 255.4 ± 49.9 | 245.6 | 19.5% | ~386 ms |
+| on (admitted) | 1571.7 ± 140.0 | 1602.9 | 8.9% | ~20 ms |
+
+Paired per-round QPS ratio: **median 6.58x**, mean 6.35 ± 1.40; paired p99
+median reduction **92.4%**. The spill arm's high CV is itself the finding:
+temp-file I/O is noisier than the admitted memory path. Report paired ratios
+from the same session rather than pooling numbers across runs/days.
+
 ## Comparison rules
 
 - Compare the same request count, concurrency, payload, worker count and

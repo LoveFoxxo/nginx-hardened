@@ -52,10 +52,10 @@ def nginx_version(exe: Path) -> str:
 
 
 def run_loadgen(python: str, port: int, requests: int, concurrency: int,
-                body_kb: int, timeout: float) -> dict:
+                body_kb: int, timeout: float, path: str = "/upload") -> dict:
     cmd = [
         python, str(REPO / "bench" / "loadgen.py"),
-        "--port", str(port), "--path", "/upload",
+        "--port", str(port), "--path", path,
         "--method", "POST", "--body-kb", str(body_kb),
         "--requests", str(requests), "--concurrency", str(concurrency),
         "--timeout", str(timeout),
