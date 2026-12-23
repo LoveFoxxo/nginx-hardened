@@ -1,0 +1,286 @@
+{
+  "timestamp_utc": "2026-12-22T21:29:26Z",
+  "git_commit": "e3f6513",
+  "nginx_version": "nginx version: nginx/1.31.9",
+  "workload": "paired-post-buffered-proxy",
+  "requests_per_run": 2000,
+  "concurrency": 16,
+  "rounds": 5,
+  "body_kb": 512,
+  "client_body_buffer_size": "16k",
+  "noz_body_memory_max": "1m",
+  "noz_body_memory_budget": "16m",
+  "off": {
+    "qps": {
+      "mean": 255.42,
+      "median": 245.6,
+      "stdev": 49.93,
+      "cv_pct": 19.5,
+      "min": 202.5,
+      "max": 334.1
+    },
+    "p50_ms": {
+      "mean": 46.59,
+      "median": 45.93,
+      "stdev": 12.08,
+      "cv_pct": 25.9,
+      "min": 34.37,
+      "max": 65.45
+    },
+    "p95_ms": {
+      "mean": 149.57,
+      "median": 144.92,
+      "stdev": 29.85,
+      "cv_pct": 20.0,
+      "min": 118.14,
+      "max": 192.28
+    },
+    "p99_ms": {
+      "mean": 319.44,
+      "median": 386.38,
+      "stdev": 105.96,
+      "cv_pct": 33.2,
+      "min": 160.77,
+      "max": 401.57
+    }
+  },
+  "on": {
+    "qps": {
+      "mean": 1571.74,
+      "median": 1602.9,
+      "stdev": 139.95,
+      "cv_pct": 8.9,
+      "min": 1336.3,
+      "max": 1711.6
+    },
+    "p50_ms": {
+      "mean": 9.45,
+      "median": 9.28,
+      "stdev": 0.62,
+      "cv_pct": 6.6,
+      "min": 8.8,
+      "max": 10.49
+    },
+    "p95_ms": {
+      "mean": 16.5,
+      "median": 15.46,
+      "stdev": 2.75,
+      "cv_pct": 16.7,
+      "min": 14.51,
+      "max": 21.33
+    },
+    "p99_ms": {
+      "mean": 21.97,
+      "median": 19.74,
+      "stdev": 4.97,
+      "cv_pct": 22.6,
+      "min": 18.26,
+      "max": 30.62
+    }
+  },
+  "paired_qps_ratio": {
+    "mean": 6.35,
+    "median": 6.58,
+    "stdev": 1.4,
+    "cv_pct": 22.1,
+    "min": 4.8,
+    "max": 7.86
+  },
+  "p99_reduction_median_pct": 92.4,
+  "runs": {
+    "off": [
+      {
+        "method": "POST",
+        "body_bytes": 524288,
+        "requests": 2000,
+        "successful": 2000,
+        "errors": 0,
+        "concurrency": 16,
+        "elapsed_sec": 7.4943,
+        "qps": 266.9,
+        "latency_ms": {
+          "min": 14.2555,
+          "p50": 38.0935,
+          "p90": 110.8438,
+          "p95": 127.4421,
+          "p99": 401.5718,
+          "max": 513.5156,
+          "mean": 59.8172
+        }
+      },
+      {
+        "method": "POST",
+        "body_bytes": 524288,
+        "requests": 2000,
+        "successful": 2000,
+        "errors": 0,
+        "concurrency": 16,
+        "elapsed_sec": 5.9862,
+        "qps": 334.1,
+        "latency_ms": {
+          "min": 17.7901,
+          "p50": 34.3704,
+          "p90": 95.3464,
+          "p95": 118.141,
+          "p99": 160.7715,
+          "max": 253.377,
+          "mean": 47.4978
+        }
+      },
+      {
+        "method": "POST",
+        "body_bytes": 524288,
+        "requests": 2000,
+        "successful": 2000,
+        "errors": 0,
+        "concurrency": 16,
+        "elapsed_sec": 8.1446,
+        "qps": 245.6,
+        "latency_ms": {
+          "min": 17.5156,
+          "p50": 45.9328,
+          "p90": 113.9278,
+          "p95": 144.9187,
+          "p99": 259.1877,
+          "max": 377.8252,
+          "mean": 65.0725
+        }
+      },
+      {
+        "method": "POST",
+        "body_bytes": 524288,
+        "requests": 2000,
+        "successful": 2000,
+        "errors": 0,
+        "concurrency": 16,
+        "elapsed_sec": 8.7708,
+        "qps": 228.0,
+        "latency_ms": {
+          "min": 8.2921,
+          "p50": 49.0829,
+          "p90": 124.3257,
+          "p95": 165.0681,
+          "p99": 386.3845,
+          "max": 914.7798,
+          "mean": 69.9804
+        }
+      },
+      {
+        "method": "POST",
+        "body_bytes": 524288,
+        "requests": 2000,
+        "successful": 2000,
+        "errors": 0,
+        "concurrency": 16,
+        "elapsed_sec": 9.8766,
+        "qps": 202.5,
+        "latency_ms": {
+          "min": 7.0748,
+          "p50": 65.4467,
+          "p90": 130.7401,
+          "p95": 192.2795,
+          "p99": 389.2702,
+          "max": 640.5007,
+          "mean": 78.8758
+        }
+      }
+    ],
+    "on": [
+      {
+        "method": "POST",
+        "body_bytes": 524288,
+        "requests": 2000,
+        "successful": 2000,
+        "errors": 0,
+        "concurrency": 16,
+        "elapsed_sec": 1.4967,
+        "qps": 1336.3,
+        "latency_ms": {
+          "min": 3.9065,
+          "p50": 10.4855,
+          "p90": 17.8398,
+          "p95": 21.3253,
+          "p99": 30.6176,
+          "max": 49.9396,
+          "mean": 11.9423
+        }
+      },
+      {
+        "method": "POST",
+        "body_bytes": 524288,
+        "requests": 2000,
+        "successful": 2000,
+        "errors": 0,
+        "concurrency": 16,
+        "elapsed_sec": 1.2478,
+        "qps": 1602.9,
+        "latency_ms": {
+          "min": 3.3504,
+          "p50": 9.3938,
+          "p90": 13.8043,
+          "p95": 15.4611,
+          "p99": 19.71,
+          "max": 40.398,
+          "mean": 9.9458
+        }
+      },
+      {
+        "method": "POST",
+        "body_bytes": 524288,
+        "requests": 2000,
+        "successful": 2000,
+        "errors": 0,
+        "concurrency": 16,
+        "elapsed_sec": 1.2374,
+        "qps": 1616.3,
+        "latency_ms": {
+          "min": 3.1142,
+          "p50": 9.2749,
+          "p90": 13.5279,
+          "p95": 15.1469,
+          "p99": 19.7422,
+          "max": 27.9403,
+          "mean": 9.8531
+        }
+      },
+      {
+        "method": "POST",
+        "body_bytes": 524288,
+        "requests": 2000,
+        "successful": 2000,
+        "errors": 0,
+        "concurrency": 16,
+        "elapsed_sec": 1.1685,
+        "qps": 1711.6,
+        "latency_ms": {
+          "min": 4.619,
+          "p50": 8.7971,
+          "p90": 12.7897,
+          "p95": 14.5094,
+          "p99": 18.2578,
+          "max": 29.1588,
+          "mean": 9.3115
+        }
+      },
+      {
+        "method": "POST",
+        "body_bytes": 524288,
+        "requests": 2000,
+        "successful": 2000,
+        "errors": 0,
+        "concurrency": 16,
+        "elapsed_sec": 1.2566,
+        "qps": 1591.6,
+        "latency_ms": {
+          "min": 3.2309,
+          "p50": 9.2798,
+          "p90": 13.9645,
+          "p95": 16.0717,
+          "p99": 21.5124,
+          "max": 54.8653,
+          "mean": 10.004
+        }
+      }
+    ]
+  }
+}

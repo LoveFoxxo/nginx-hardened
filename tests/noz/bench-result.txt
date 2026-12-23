@@ -1,0 +1,6 @@
+nginx-NOZ benchmark (MSVC Release, static MT)
+operation,baseline_ns_per_op,optimized_ns_per_op,speedup_pct
+registry_lookup,323.772,5.877,5408.7%
+pool_acquire_release,93.702,3.119,2904.0%
+sink=3998000000
+RESULT: OK (both paths >= 17% faster)
